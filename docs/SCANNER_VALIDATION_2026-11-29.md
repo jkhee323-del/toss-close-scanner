@@ -82,6 +82,15 @@ GitHub에서 기존 수집·인증 작업을 11월 29일 다시 실행했다.
 국내·해외 중장기 저장 기준일은 모두 2026-11-27이었다.
 운영 사이트의 실제 화면 최종 검증은 진행하지 않았다.
 
+코드와 최초 고정 예측을 `510d7fe` 커밋으로 저장한 뒤 GitHub의
+[회귀 검사](https://github.com/jkhee323-del/toss-close-scanner/actions/runs/46274826621),
+[최신 가격 대체 경로 검사](https://github.com/jkhee323-del/toss-close-scanner/actions/runs/46274826623),
+[모델 평가 실행](https://github.com/jkhee323-del/toss-close-scanner/actions/runs/46274826629),
+[가격 분류 검사](https://github.com/jkhee323-del/toss-close-scanner/actions/runs/46274826666)가
+성공했다. [과거 8종목 NAVER 대조](https://github.com/jkhee323-del/toss-close-scanner/actions/runs/46274826652)는
+공급원에도 비정상 값이 있는 29건과 충분한 유효 관측이 없는 4건으로, 정상 교체
+후보를 찾지 못해 실패했다. 이 실패를 코드 테스트 성공으로 덮지 않는다.
+
 | 작업 | 완료 판정 | 필요한 다음 증거 |
 | --- | --- | --- |
 | 1·3·6·12개월 예측 모델 | 미충족 | 기준 모델 대비 일관된 우위 및 고정 예측의 미래 성과 |

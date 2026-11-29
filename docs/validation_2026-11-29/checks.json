@@ -68,5 +68,33 @@
     "sha256": "c77aad83e9e691bbe72d34a691ed04e995c585282c591e3ec7a37ee4cf394c84",
     "future_results_available": false
   },
-  "production_deployed": false
+  "production_deployed": false,
+  "code_commit": "510d7fe6bfecb86225837e7e0c6b0f1a48eb4f70",
+  "github_actions": {
+    "regression": {
+      "run_id": 46274826621,
+      "conclusion": "success"
+    },
+    "live_price_fallback": {
+      "run_id": 46274826623,
+      "conclusion": "success"
+    },
+    "model_evaluation": {
+      "run_id": 46274826629,
+      "conclusion": "success"
+    },
+    "triage": {
+      "run_id": 46274826666,
+      "conclusion": "success"
+    },
+    "historical_naver_crosscheck": {
+      "run_id": 46274826652,
+      "conclusion": "failure",
+      "reason": "No valid replacement candidates",
+      "status_counts": {
+        "provider_also_invalid": 29,
+        "vendor_unavailable_or_untrusted": 4
+      }
+    }
+  }
 }

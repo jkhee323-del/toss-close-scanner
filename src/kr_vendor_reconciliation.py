@@ -22,13 +22,19 @@ from .kr_naver_provider import fetch_naver_review_window
 FIELDS = ["open", "high", "low", "close", "volume"]
 
 
+def _bar_json(row: pd.Series) -> str:
+    values = pd.to_numeric(row[FIELDS], errors="coerce")
+    return json.dumps({key: float(value) if pd.notna(value) and np.isfinite(value) else None
+                       for key, value in values.items()}, allow_nan=False)
+
+
 def invalid_row_mask(frame: pd.DataFrame) -> pd.Series:
-    if not set(NEEDED).issubset(frame.columns):
-        raise ValueError("History missing OHLCV fields")
+    if len(frame.columns) != len(NEEDED) or set(frame.columns) != set(NEEDED):
+        raise ValueError("History has missing or ambiguous OHLCV fields")
     values = frame[FIELDS].apply(pd.to_numeric, errors="coerce")
     high_gap = values[["open", "low", "close"]].max(axis=1) - values["high"]
     low_gap = values["low"] - values[["open", "high", "close"]].min(axis=1)
-    bad = values.isna().any(axis=1) | values[["open", "high", "low", "close"]].le(0).any(axis=1)
+    bad = ~np.isfinite(values).all(axis=1) | values[["open", "high", "low", "close"]].le(0).any(axis=1)
     bad |= values["volume"].lt(0) | high_gap.gt(1.0) | low_gap.gt(1.0)
     return bad
 
@@ -49,6 +55,8 @@ def compare_history(
     vendor: pd.DataFrame,
 ) -> list[dict]:
     """Classify invalid rows without ever filling or overwriting a source bar."""
+    if len(original.columns) != len(NEEDED) or set(original.columns) != set(NEEDED):
+        return [{"symbol": symbol, "date": "", "status": "invalid_original_schema"}]
     data = original.copy()
     data["date"] = pd.to_datetime(data["date"], errors="coerce").dt.normalize()
     if data["date"].isna().any() or data["date"].duplicated().any():
@@ -57,23 +65,26 @@ def compare_history(
     data = data.sort_values("date")
     broken = data.loc[invalid_row_mask(data)]
     provider = vendor.copy()
-    if not provider.empty and set(NEEDED).issubset(provider.columns):
+    if not provider.empty:
+        if len(provider.columns) != len(NEEDED) or set(provider.columns) != set(NEEDED):
+            return [{"symbol": symbol, "date": "", "status": "invalid_provider_schema"}]
         provider["date"] = pd.to_datetime(provider["date"], errors="coerce").dt.normalize()
-        provider = provider.dropna(subset=["date"]).drop_duplicates("date", keep=False).set_index("date")
+        if provider["date"].isna().any() or provider["date"].duplicated().any():
+            return [{"symbol": symbol, "date": "", "status": "invalid_provider_dates"}]
+        provider = provider.set_index("date")
     else:
         provider = pd.DataFrame()
     indexed = data.set_index("date")
     findings = []
     for day, row in broken.set_index("date").iterrows():
-        base = {k: row[k] for k in FIELDS}
         item = {"symbol": symbol, "date": day.date().isoformat(),
-                "original": json.dumps({k: float(v) if pd.notna(v) else None for k, v in base.items()}),
+                "original": _bar_json(row),
                 "provider": "", "neighbor_mismatch": ""}
         if day not in provider.index:
             item["status"] = "provider_missing_session"
         else:
             replacement = provider.loc[day]
-            item["provider"] = json.dumps({k: float(replacement[k]) for k in FIELDS})
+            item["provider"] = _bar_json(replacement)
             if not validate_vendor_row(replacement):
                 item["status"] = "provider_also_invalid"
             else:
@@ -109,7 +120,10 @@ def compare_history(
 
 def vendor_is_trustworthy(vendor: pd.DataFrame) -> bool:
     """Reject blank/zero-only feeds (e.g., failed KRX login) before comparison."""
-    if vendor is None or vendor.empty or not set(NEEDED).issubset(vendor.columns):
+    if vendor is None or vendor.empty or len(vendor.columns) != len(NEEDED) or set(vendor.columns) != set(NEEDED):
+        return False
+    dates = pd.to_datetime(vendor["date"], errors="coerce", utc=True).dt.normalize()
+    if dates.isna().any() or dates.duplicated().any() or not dates.is_monotonic_increasing:
         return False
     valid = vendor.apply(validate_vendor_row, axis=1)
     # At least two genuine neighboring observations and most rows credible.
@@ -129,8 +143,17 @@ def audit(
     directory: Path,
     max_symbols: int | None = None,
     fetcher=fetch_kr_vendor,
+    *,
+    symbols: list[str] | None = None,
 ) -> pd.DataFrame:
     paths = [p for p in sorted(directory.glob("*.csv")) if diagnose_file(p) is not None]
+    if symbols is not None:
+        if max_symbols is not None or not symbols or len(set(symbols)) != len(symbols):
+            raise ValueError("Use either distinct --symbols or --max-symbols")
+        known = {path.stem for path in paths}
+        if not set(symbols).issubset(known):
+            raise ValueError("Every requested symbol must have a flagged history file")
+        paths = [path for path in paths if path.stem in symbols]
     if max_symbols is not None:
         if max_symbols <= 0:
             raise ValueError("max_symbols must be positive")
@@ -183,10 +206,11 @@ def main() -> None:
     parser.add_argument("--directory", type=Path, default=Path("data/history"))
     parser.add_argument("--output", type=Path, default=Path("data/experiments/kr_vendor_reconciliation.csv"))
     parser.add_argument("--max-symbols", type=int, default=None)
+    parser.add_argument("--symbols", nargs="+", help="Check specific flagged symbols, instead of the first files")
     parser.add_argument("--provider", choices=["krx", "naver"], default="krx")
     args = parser.parse_args()
     selected_fetcher = fetch_naver_review_window if args.provider == "naver" else fetch_kr_vendor
-    report = audit(args.directory, max_symbols=args.max_symbols, fetcher=selected_fetcher)
+    report = audit(args.directory, max_symbols=args.max_symbols, fetcher=selected_fetcher, symbols=args.symbols)
     args.output.parent.mkdir(parents=True, exist_ok=True)
     report.to_csv(args.output, index=False)
     status = report["status"].value_counts().to_dict() if not report.empty else {}
@@ -202,8 +226,8 @@ def main() -> None:
     ]).sum()
     if not confirmed:
         raise SystemExit(
-            "BLOCKED: KRX did not return trustworthy independent price observations. "
-            "The report is diagnostic only; configure authorized provider access before repair."
+            f"BLOCKED: {args.provider.upper()} provided no valid replacement candidates. "
+            "The report is diagnostic only; source records remain unchanged."
         )
 
 

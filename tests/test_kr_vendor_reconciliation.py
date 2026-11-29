@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import pandas as pd
+import pytest
 
 from src.kr_vendor_reconciliation import (
     audit, compare_history, invalid_row_mask, validate_vendor_row,
@@ -69,6 +70,51 @@ def test_negative_volume_and_invalid_high_are_detected():
     data.loc[2, "volume"] = -1
     data.loc[3, "high"] = 80
     assert invalid_row_mask(data).sum() == 2
+
+
+@pytest.mark.parametrize("field", ["open", "high", "low", "close", "volume"])
+def test_nonfinite_original_is_included_in_repair_report(field):
+    import json
+
+    original = _bars()
+    original.loc[10, field] = float("inf")
+    assert invalid_row_mask(original).sum() == 1
+    [result] = compare_history("000100", original, _bars())
+    assert result["status"] == "vendor_valid_pending_manual_approval"
+    assert json.loads(result["original"])[field] is None
+    assert "Infinity" not in result["original"]
+
+
+@pytest.mark.parametrize("kind", ["duplicate_date", "invalid_date", "extra_column"])
+def test_ambiguous_provider_cannot_supply_replacement_evidence(kind):
+    vendor = _bars()
+    original = _bars()
+    original.loc[10, "open"] = 0
+    if kind == "duplicate_date":
+        vendor.loc[3, "date"] = vendor.loc[2, "date"]
+    elif kind == "invalid_date":
+        vendor.loc[3, "date"] = pd.NaT
+    else:
+        vendor["close.1"] = vendor["close"]
+    assert not vendor_is_trustworthy(vendor)
+    [result] = compare_history("000100", original, vendor)
+    assert result["status"].startswith("invalid_provider")
+
+
+def test_targeted_review_fetches_only_requested_flagged_symbol(tmp_path):
+    calls = []
+    broken = _bars()
+    broken.loc[10, "open"] = 0
+    for symbol in ["000100", "005420"]:
+        broken.to_csv(tmp_path / f"{symbol}.csv", index=False)
+    def fetcher(symbol, start, end):
+        calls.append(symbol)
+        return _bars()
+    report = audit(tmp_path, fetcher=fetcher, symbols=["005420"])
+    assert calls == ["005420"]
+    assert report["symbol"].tolist() == ["005420"]
+    with pytest.raises(ValueError):
+        audit(tmp_path, fetcher=fetcher, symbols=["../005420"])
 
 
 def test_login_failed_all_zero_vendor_is_untrusted(tmp_path):

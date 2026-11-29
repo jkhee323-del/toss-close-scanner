@@ -1,7 +1,7 @@
-"""Optional independent NAVER daily OHLCV provider via FinanceDataReader.
+"""Optional NAVER daily OHLCV provider via FinanceDataReader.
 
-This module never writes historical cache files. NAVER is a separately
-sourced quote feed, not authoritative KRX adjusted-price provenance.
+This module never writes historical cache files. Cached prices may already
+come from NAVER, so a re-fetch alone does not prove independent provenance.
 """
 from __future__ import annotations
 
@@ -66,20 +66,23 @@ def validate_naver_overlap(
     required = {"date", "open", "high", "low", "close", "volume"}
     if not required.issubset(original.columns) or not required.issubset(replacement.columns):
         raise ValueError("Missing OHLCV data for feed comparison")
-    from .data_integrity_audit import check_ohlcv_quality
+    from .data_integrity_audit import check_ohlcv_quality, valid_ohlcv_rows
 
     issue, _ = check_ohlcv_quality(replacement)
     if issue:
         raise ValueError(f"Invalid alternative provider feed: {issue}")
-    old = original.copy()
+    # Count only distinct, valid original market sessions. Repeated rows or
+    # positive reference closes on zero-price/zero-volume days are not evidence.
+    old, original_valid = valid_ohlcv_rows(original)
+    if old.empty:
+        raise ValueError("Invalid original history for NAVER overlap verification")
+    old = old.loc[original_valid].copy()
     new = replacement.copy()
     old["date"] = pd.to_datetime(old["date"], errors="coerce").dt.normalize()
     new["date"] = pd.to_datetime(new["date"], errors="coerce").dt.normalize()
     old["close"] = pd.to_numeric(old["close"], errors="coerce")
     new["close"] = pd.to_numeric(new["close"], errors="coerce")
     comparable = old[["date", "close"]].merge(new[["date", "close"]], on="date", suffixes=("_old", "_new"))
-    # Invalidate known-bad original rows, but require several good overlaps.
-    comparable = comparable.loc[comparable["close_old"].gt(0) & comparable["close_new"].gt(0)]
     if len(comparable) < minimum_matches:
         raise ValueError("Insufficient independent overlap to verify NAVER price adjustment basis")
     ratios = (comparable["close_old"] / comparable["close_new"] - 1).abs()

@@ -48,15 +48,20 @@ def summarize_portfolios(selected: pd.DataFrame, universe: pd.DataFrame, net_col
 
 
 def prepare_history(path: Path, *, long_features: bool = False) -> pd.DataFrame:
+    return prepare_frame(pd.read_csv(path), path.stem, long_features=long_features)
+
+
+def prepare_frame(raw: pd.DataFrame, symbol: str, *, long_features: bool = False) -> pd.DataFrame:
+    """Prepare one captured input frame; callers can retain its exact byte hash."""
     columns = LONG_FEATURES if long_features else FEATURES
-    bars, valid = valid_ohlcv_rows(pd.read_csv(path))
+    bars, valid = valid_ohlcv_rows(raw)
     outcome_columns = [f"{kind}_{horizon}" for horizon in HORIZONS for kind in ("exit", "net")]
     pieces = []
     for _, segment in bars.loc[valid].groupby((~valid).cumsum()):
         if len(segment) <= 20:
             continue
         frame = add_indicators(segment)
-        frame["symbol"] = path.stem
+        frame["symbol"] = symbol
         if long_features:
             for days in (60, 120, 240):
                 frame[f"ret_{days}d"] = frame["close"].pct_change(days, fill_method=None)
@@ -104,6 +109,28 @@ def validation_blend(train: pd.DataFrame, columns: list[str], horizon: int, *, r
     return float(np.clip(numerator / denominator, 0.0, 1.0))
 
 
+def predict_scores(train: pd.DataFrame, observations: pd.DataFrame, horizon: int, *,
+                   relative: bool, long_features: bool, validate_blend: bool) -> tuple[np.ndarray, float, float]:
+    """Shared inference for retrospective evaluation and frozen future forecasts.
+
+    Inputs already have point-in-time features and, when requested, peer ranks.
+    Callers must purge training labels before their refit boundary.
+    """
+    columns = LONG_FEATURES if long_features else FEATURES
+    target = train[f"net_{horizon}"] > 0
+    model = make_pipeline(StandardScaler(), LogisticRegression(C=0.01, max_iter=300))
+    model.fit(train[columns], target)
+    baseline = float(target.mean())
+    prediction = model.predict_proba(observations[columns])[:, 1]
+    blend = validation_blend(train, columns, horizon, relative=relative) if validate_blend else 0.5
+    if relative:
+        center = pd.Series(prediction, index=observations.index).groupby(observations["date"]).transform("mean")
+        score = np.clip(baseline + blend * (prediction - center.to_numpy()), 0, 1)
+    else:
+        score = blend * prediction + (1 - blend) * baseline
+    return np.asarray(score), baseline, blend
+
+
 def evaluate(
     dataset: pd.DataFrame,
     horizon: int,
@@ -133,17 +160,8 @@ def evaluate(
             results.append({"horizon": horizon, "quarter": str(start), "status": "insufficient",
                             "train_rows": len(train), "matured_rows": int(matured.sum())})
             continue
-        # Fixed regularization and shrinkage. No holdout-driven parameter selection.
-        model = make_pipeline(StandardScaler(), LogisticRegression(C=0.01, max_iter=300))
-        model.fit(train[columns], truth_train)
-        baseline = float(truth_train.mean())
-        prediction = model.predict_proba(quarter[columns])[:, 1]
-        blend = validation_blend(train, columns, horizon, relative=relative) if validate_blend else 0.5
-        if relative:
-            daily_mean = pd.Series(prediction, index=quarter.index).groupby(quarter["date"]).transform("mean")
-            score = np.clip(baseline + blend * (prediction - daily_mean.to_numpy()), 0, 1)
-        else:
-            score = blend * prediction + (1 - blend) * baseline
+        score, baseline, blend = predict_scores(train, quarter, horizon, relative=relative,
+                                               long_features=long_features, validate_blend=validate_blend)
         truth = quarter.loc[matured, net_col] > 0
         selected = quarter.assign(score=score).sort_values(
             ["date", "score", "symbol"], ascending=[True, False, True]

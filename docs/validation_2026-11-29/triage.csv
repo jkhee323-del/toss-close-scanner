@@ -1,0 +1,50 @@
+file,problem,bad_row_count,zero_trade_pattern_rows,other_bad_rows,first_bad_date,last_bad_date,issue_types,safe_short_90_sessions,safe_long_241_sessions
+000480.csv,invalid OHLCV numbers,26,26,0,2023-04-06,2023-07-27,nonpositive OHLC; OHLC contradiction,True,True
+000650.csv,invalid OHLCV numbers,3,3,0,2025-11-26,2025-12-18,nonpositive OHLC; OHLC contradiction,True,False
+001340.csv,invalid OHLCV numbers,186,186,0,2023-07-18,2024-04-19,nonpositive OHLC; OHLC contradiction,True,True
+001390.csv,invalid OHLCV numbers,4,4,0,2023-08-22,2023-08-25,nonpositive OHLC; OHLC contradiction,True,True
+001440.csv,invalid OHLCV numbers,17,17,0,2022-01-24,2023-05-15,nonpositive OHLC; OHLC contradiction,True,True
+001460.csv,invalid OHLCV numbers,5,5,0,2024-04-09,2024-04-16,nonpositive OHLC; OHLC contradiction,True,True
+001470.csv,invalid OHLCV numbers,54,54,0,2026-09-02,2026-11-20,nonpositive OHLC; OHLC contradiction,False,False
+001570.csv,invalid OHLCV numbers,408,408,0,2024-10-29,2026-11-20,nonpositive OHLC; OHLC contradiction,False,False
+002310.csv,invalid OHLCV numbers,9,9,0,2024-04-05,2024-04-18,nonpositive OHLC; OHLC contradiction,True,True
+002900.csv,invalid OHLCV numbers,15,15,0,2023-04-27,2023-05-19,nonpositive OHLC; OHLC contradiction,True,True
+002990.csv,invalid OHLCV numbers,1,1,0,2026-07-08,2026-07-08,nonpositive OHLC; OHLC contradiction,True,False
+003070.csv,invalid OHLCV numbers,21,21,0,2022-12-28,2023-01-30,nonpositive OHLC; OHLC contradiction,True,True
+003120.csv,invalid OHLCV numbers,3,3,0,2023-04-12,2023-04-14,nonpositive OHLC; OHLC contradiction,True,True
+003200.csv,invalid OHLCV numbers,6,6,0,2023-04-06,2023-04-13,nonpositive OHLC; OHLC contradiction,True,True
+003620.csv,invalid OHLCV numbers,346,346,0,2021-12-30,2025-05-08,nonpositive OHLC; OHLC contradiction,True,True
+003920.csv,invalid OHLCV numbers,8,8,0,2024-11-08,2024-11-19,nonpositive OHLC; OHLC contradiction,True,True
+004310.csv,invalid OHLCV numbers,15,15,0,2023-05-18,2023-06-09,nonpositive OHLC; OHLC contradiction,True,True
+004800.csv,invalid OHLCV numbers,22,22,0,2024-06-27,2024-07-26,nonpositive OHLC; OHLC contradiction,True,True
+005010.csv,invalid OHLCV numbers,13,13,0,2022-06-24,2022-07-12,nonpositive OHLC; OHLC contradiction,True,True
+005420.csv,inconsistent OHLC,1,0,1,2022-02-04,2022-02-04,OHLC contradiction,True,True
+005440.csv,invalid OHLCV numbers,29,29,0,2023-02-27,2023-04-07,nonpositive OHLC; OHLC contradiction,True,True
+005950.csv,invalid OHLCV numbers,21,21,0,2023-04-27,2023-05-30,nonpositive OHLC; OHLC contradiction,True,True
+006040.csv,invalid OHLCV numbers,4,4,0,2022-04-08,2022-11-25,nonpositive OHLC; OHLC contradiction,True,True
+007070.csv,invalid OHLCV numbers,17,17,0,2024-11-28,2024-12-20,nonpositive OHLC; OHLC contradiction,True,True
+007340.csv,invalid OHLCV numbers,7,7,0,2024-09-25,2024-10-07,nonpositive OHLC; OHLC contradiction,True,True
+009410.csv,invalid OHLCV numbers,153,153,0,2024-03-14,2024-10-30,nonpositive OHLC; OHLC contradiction,True,True
+010060.csv,invalid OHLCV numbers,20,20,0,2023-04-27,2023-05-26,nonpositive OHLC; OHLC contradiction,True,True
+010580.csv,invalid OHLCV numbers,170,170,0,2021-12-30,2022-09-07,nonpositive OHLC; OHLC contradiction,True,True
+010780.csv,invalid OHLCV numbers,1,0,1,2026-08-13,2026-08-13,nonpositive OHLC; OHLC contradiction,False,False
+012030.csv,invalid OHLCV numbers,1,1,0,2023-08-17,2023-08-17,nonpositive OHLC; OHLC contradiction,True,True
+012450.csv,invalid OHLCV numbers,18,18,0,2024-08-29,2024-09-26,nonpositive OHLC; OHLC contradiction,True,True
+013580.csv,invalid OHLCV numbers,1,1,0,2025-04-22,2025-04-22,nonpositive OHLC; OHLC contradiction,True,True
+014830.csv,invalid OHLCV numbers,21,21,0,2022-10-28,2022-11-25,nonpositive OHLC; OHLC contradiction,True,True
+016590.csv,invalid OHLCV numbers,3,3,0,2023-04-19,2023-04-21,nonpositive OHLC; OHLC contradiction,True,True
+017900.csv,invalid OHLCV numbers,2,2,0,2026-04-10,2026-04-14,nonpositive OHLC; OHLC contradiction,True,False
+031430.csv,invalid OHLCV numbers,3,3,0,2022-04-06,2022-04-08,nonpositive OHLC; OHLC contradiction,True,True
+035510.csv,invalid OHLCV numbers,3,3,0,2022-04-06,2022-04-08,nonpositive OHLC; OHLC contradiction,True,True
+037710.csv,invalid OHLCV numbers,3,3,0,2022-04-06,2022-04-08,nonpositive OHLC; OHLC contradiction,True,True
+042700.csv,invalid OHLCV numbers,3,3,0,2022-04-01,2022-04-05,nonpositive OHLC; OHLC contradiction,True,True
+077500.csv,invalid OHLCV numbers,14,14,0,2023-09-26,2023-10-20,nonpositive OHLC; OHLC contradiction,True,True
+183190.csv,invalid OHLCV numbers,3,3,0,2022-04-01,2022-04-05,nonpositive OHLC; OHLC contradiction,True,True
+278470.csv,invalid OHLCV numbers,9,9,0,2024-10-18,2024-10-30,nonpositive OHLC; OHLC contradiction,True,True
+293940.csv,inconsistent OHLC,1,0,1,2022-01-10,2022-01-10,OHLC contradiction,True,True
+298690.csv,invalid OHLCV numbers,13,13,0,2022-07-22,2022-08-09,nonpositive OHLC; OHLC contradiction,True,True
+348950.csv,invalid OHLCV numbers,139,139,0,2026-04-28,2026-11-20,nonpositive OHLC; OHLC contradiction,False,False
+377300.csv,invalid OHLCV numbers,2,2,0,2025-06-24,2025-06-26,nonpositive OHLC; OHLC contradiction,True,True
+383220.csv,invalid OHLCV numbers,3,3,0,2022-04-08,2022-04-12,nonpositive OHLC; OHLC contradiction,True,True
+457190.csv,invalid OHLCV numbers,8,8,0,2023-06-14,2024-04-30,nonpositive OHLC; OHLC contradiction,True,True
+900140.csv,inconsistent OHLC,2,0,2,2022-08-01,2022-10-17,OHLC contradiction,True,True

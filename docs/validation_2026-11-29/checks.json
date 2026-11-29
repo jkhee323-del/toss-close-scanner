@@ -1,0 +1,72 @@
+{
+  "date_kst": "2026-11-29",
+  "base_commit": "72994ed30573dd2d2d4d577f495ca7982134f179",
+  "regression_tests": {
+    "passed": 194,
+    "failed": 0,
+    "warnings": 64
+  },
+  "runtime": {
+    "python": "3.12.14",
+    "pandas": "2.3.3",
+    "numpy": "2.5.5",
+    "scikit-learn": "1.8.0"
+  },
+  "walkforward": {
+    "rows": 192,
+    "matches_previous_with_tolerance": 1e-12,
+    "reference": "docs/validation_2026-11-28/walkforward_full.csv",
+    "sha256": "3962271d1ef451c9a496eb75ffe3ce63c0da6c56f3d8d58bb705d0d3f9019674",
+    "parameters_changed": false
+  },
+  "triage": {
+    "flagged_files": 49,
+    "flagged_rows": 1837,
+    "zero_trade_pattern_rows": 1832,
+    "other_rows": 5,
+    "internal_missing_reference_sessions": 0
+  },
+  "source_requery": {
+    "provider": "NAVER via FinanceDataReader",
+    "symbols": [
+      "005420",
+      "010780",
+      "293940",
+      "900140"
+    ],
+    "candidate_rows": 5,
+    "valid_replacement_rows": 0,
+    "source_independence_verified": false
+  },
+  "release_smoke": {
+    "global_history_verified": 81,
+    "global_candidates_verified": 56,
+    "kr_date": "2026-11-27",
+    "kr_symbols": 495,
+    "kr_corrupted_excluded": 4,
+    "kr_old_history_recovered": 45,
+    "long_kr_symbols": 489,
+    "long_us_symbols": 66,
+    "long_kr_date": "2026-11-27",
+    "long_us_date": "2026-11-27",
+    "tabs_verified": 4
+  },
+  "auth_retries": {
+    "KIS": {
+      "run_id": 46089849425,
+      "job_id": 141379615969,
+      "result": "missing app credentials"
+    },
+    "KRX": {
+      "run_id": 46089849445,
+      "job_id": 141379612807,
+      "result": "missing KRX credentials"
+    }
+  },
+  "forward_snapshot": {
+    "path": "docs/forward_forecasts/2026-11-27.json",
+    "sha256": "c77aad83e9e691bbe72d34a691ed04e995c585282c591e3ec7a37ee4cf394c84",
+    "future_results_available": false
+  },
+  "production_deployed": false
+}

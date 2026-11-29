@@ -1,0 +1,6 @@
+symbol,date,original,provider,neighbor_mismatch,status
+005420,2022-02-04,"{""open"": 11572.0, ""high"": 11700.0, ""low"": 11313.0, ""close"": 11702.0, ""volume"": 321464.0}","{""open"": 11572.0, ""high"": 11700.0, ""low"": 11313.0, ""close"": 11702.0, ""volume"": 321464.0}",,provider_also_invalid
+010780,2026-08-13,"{""open"": 0.0, ""high"": 0.0, ""low"": 0.0, ""close"": 18000.0, ""volume"": 199329.0}","{""open"": 0.0, ""high"": 0.0, ""low"": 0.0, ""close"": 18000.0, ""volume"": 199329.0}",,provider_also_invalid
+293940,2022-01-10,"{""open"": 7752.0, ""high"": 7790.0, ""low"": 7722.0, ""close"": 7792.0, ""volume"": 87333.0}","{""open"": 7752.0, ""high"": 7790.0, ""low"": 7722.0, ""close"": 7792.0, ""volume"": 87333.0}",,provider_also_invalid
+900140,2022-08-01,"{""open"": 1989.0, ""high"": 1989.0, ""low"": 1956.0, ""close"": 1991.0, ""volume"": 155975.0}","{""open"": 1989.0, ""high"": 1989.0, ""low"": 1956.0, ""close"": 1991.0, ""volume"": 155975.0}",,provider_also_invalid
+900140,2022-10-17,"{""open"": 1767.0, ""high"": 1837.0, ""low"": 1764.0, ""close"": 1839.0, ""volume"": 261883.0}","{""open"": 1767.0, ""high"": 1837.0, ""low"": 1764.0, ""close"": 1839.0, ""volume"": 261883.0}",,provider_also_invalid

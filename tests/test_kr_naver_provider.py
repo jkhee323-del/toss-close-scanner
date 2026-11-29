@@ -34,6 +34,26 @@ def test_unverified_one_day_overlap_rejected():
         validate_naver_overlap(base, base.tail(1))
 
 
+def test_duplicate_original_rows_cannot_inflate_verified_overlap():
+    base = _cached().iloc[[0, 0, 0]]
+    with pytest.raises(ValueError, match="Invalid original history"):
+        validate_naver_overlap(base, _cached().head(1))
+
+
+def test_zero_price_days_with_positive_reference_close_are_not_overlap_evidence():
+    base = _cached()
+    base.loc[:7, ["open", "high", "low", "volume"]] = 0
+    with pytest.raises(ValueError, match="Insufficient independent overlap"):
+        validate_naver_overlap(base, _cached())
+
+
+def test_overlap_counts_only_fully_valid_original_sessions():
+    base = _cached()
+    base.loc[0, "high"] = float("inf")
+    base.loc[1, "volume"] = -1
+    assert validate_naver_overlap(base, _cached()) == 8
+
+
 def test_naver_invalid_price_rows_rejected_before_replacement():
     base = _cached()
     alt = base.copy()

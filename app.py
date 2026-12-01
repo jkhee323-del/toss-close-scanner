@@ -692,6 +692,7 @@ if sel is not None:
 
 # ── 상단 바 마무리 ──────────────────────────────────────────────────────────
 ver_txt = f'v9 · 데이터 기준 {meta["latest_date"]:%Y-%m-%d}' if meta else "v9"
+c_logo.page_link("pages/5_Investment_Board.py", label="투자 종목 발굴 (실험)")
 c_logo.markdown(f'<span class="logo">📈 종가매매 AI 스캐너</span><span class="ver">{ver_txt}</span>', unsafe_allow_html=True)
 c_mkt.markdown(seg([("🇰🇷 한국", make_link(m="kr", d=0, sym="", q="", rep=""), market == "kr"),
                     ("🌎 해외", make_link(m="us", d=0, sym="", q="", rep=""), market == "us")], css="mkt"), unsafe_allow_html=True)

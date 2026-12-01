@@ -10,10 +10,12 @@ from src.long_term_scanner import analyze_stock
 from src.market_freshness import session_notice
 from src.fundamental_discovery import fetch_fundamentals
 from src.disclosure_discovery import fetch_disclosures
+from src.issuer_releases import fetch_releases
 from src.news_discovery import WATCHLIST, discovery_rows, fetch_market
 
 st.set_page_config(page_title="기업 종합 분석", page_icon="📰", layout="wide")
 st.title("기업 종합 분석 · 투자 발굴")
+st.page_link("pages/5_Investment_Board.py", label="투자 종목 발굴 통합 화면")
 st.caption("실험용 · 국내/미국 각 3종목 · 증권사 인증 불필요")
 st.info("뉴스 제목의 단서를 분류하는 연구 화면입니다. 뉴스 관심 순위는 매수 추천이나 상승 확률이 아닙니다. 기사 본문과 공식 공시를 확인하세요.")
 st.caption("데이터: GDELT Project (https://www.gdeltproject.org/) · 발견 시각은 기사 발행 시각과 다를 수 있습니다.")
@@ -105,6 +107,30 @@ if disclosures and disclosures[:2] == (market, days) and time() - disclosures[3]
 else:
     st.caption("공시 조회 버튼을 눌러 시작하거나 만료된 결과를 갱신하세요.")
 
+st.divider()
+@st.cache_data(ttl=3600, max_entries=6, show_spinner=False)
+def lookup_releases(market, days):
+    return fetch_releases(market, days)
+
+st.subheader("기업 공식 발표")
+st.caption("삼성전자 및 엔비디아 공식 RSS · 회사의 자체 발표이며 독립적인 언론 보도나 확정 호재가 아닙니다.")
+if st.button("기업 발표 조회"):
+    with st.spinner("공식 RSS 조회 중"):
+        st.session_state["issuer_result"] = (market, days, lookup_releases(market, days), time())
+issuer = st.session_state.get("issuer_result")
+if issuer and issuer[:2] == (market, days) and 0 <= time() - issuer[3] <= 3600:
+    for symbol, item in issuer[2].items():
+        with st.container(border=True):
+            st.text(f"{item['name']} · {symbol}")
+            if item["status"] != "ok":
+                labels = {"empty": "조회 범위 내 발표 없음", "blocked": "공급원 요청 제한", "unavailable": "공급원 조회 실패"}
+                st.caption(labels.get(item["status"], "조회 불가"))
+            for release in item["releases"][:10]:
+                st.text(release["title"])
+                st.caption("기업 공식 발표 · 발행 " + release["published"])
+                st.link_button("공식 발표 원문", release["url"])
+else:
+    st.caption("기업 발표 조회 버튼으로 확인하세요.")
 st.divider()
 st.subheader("기업 뉴스")
 if st.button("뉴스 조회"):

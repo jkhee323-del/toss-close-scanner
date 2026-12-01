@@ -48,3 +48,16 @@ Official RSS references:
 - https://nvidianews.nvidia.com/cats/press_release.xml
 - https://news.samsung.com/global/latest
 - https://news.samsung.com/global/feed/rss
+
+
+## End-of-day handoff: prospective research evaluation
+- Implemented `src/research_archive.py`: capture the current 12-issuer offline board for a chosen market, save an exclusive timestamped JSON file, and evaluate fixed price-trend cohorts over 20/60/120/240 subsequent benchmark sessions.
+- Evaluation enters on the first benchmark session strictly after the capture's local calendar date, exits at the horizon close, requires a valid capture-date benchmark bar and a valid stock bar for every matched session. Results preserve pending, invalid, and missing status. Roundtrip cost defaults to 20 bps as a configurable modeling assumption, not observed brokerage costs.
+- Only price returns, no dividends, FX, market impact, tax, or inferred news/fundamental performance. Benchmark completeness/exchange calendar and compatible corporate-action adjustment basis must be independently checked. The CLI requires explicit confirmation of compatible price basis.
+- No historical news reconstructed or fabricated; no snapshot actually captured with live source data. Archive is local, non-overwriting by this writer, not signed, and not automatically scheduled. No deployment or production branch changes.
+- Ten additional regression cases authored. Estimated suite size 268; last confirmed full run 218 passed. New tests and live feeds remain unverified.
+- Example for a private checkout with real price caches:
+  `python -m src.research_archive capture --market KR --directory private_research_archive`
+  Evaluate later using the actual snapshot path and a separately verified benchmark OHLCV CSV. Do not commit private snapshots or credentials.
+- Release decision: HOLD. Remaining critical gates are actual source availability and permissions, Korean structured fundamentals, defensible valuation inputs, verified automatic data refresh, full regression suite, complete prospective performance comparison and UI inspection. Existing long-horizon model has not met performance acceptance criteria. Do not merge to main.
+

@@ -63,17 +63,17 @@ def summarize_investor_flows(
         if len(required) != lookback or required.has_duplicates or not required.isin(frame.index).all():
             return None
         frame = frame.loc[frame.index >= required[0]]
-        if not frame.index.equals(required) or (frame % 1 != 0).any().any():
+        if not frame.index.equals(required):
             return None
     else:
         frame = frame.tail(lookback)
-    if len(frame) < 5:
+    if len(frame) < 5 or (frame % 1 != 0).any().any():
         return None
     return {
         "as_of": frame.index[-1].strftime("%Y-%m-%d"),
         "sessions": len(frame),
-        "foreign_net_krw": int(frame["외국인합계"].sum()),
-        "institution_net_krw": int(frame["기관합계"].sum()),
+        "foreign_net_krw": sum(int(value) for value in frame["외국인합계"]),
+        "institution_net_krw": sum(int(value) for value in frame["기관합계"]),
     }
 
 

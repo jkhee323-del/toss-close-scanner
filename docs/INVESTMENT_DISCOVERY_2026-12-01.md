@@ -33,3 +33,18 @@ Sources:
 - Eleven additional synthetic tests authored. Expected suite size: 242, not a verified pass count.
 - Full repository checkout from this execution environment failed DNS resolution. Connector reported no combined commit statuses; workflow completion remains unverified.
 - Before release: confirm live providers, inspect actual basket coverage and official exchange holidays, add point-in-time evidence storage and outcome evaluation, and validate valuation data. Keep main unchanged.
+
+
+## Combined research board and official announcements
+- Added 24-issuer research board with separate filters for positive trailing price return, comparable profitable annual revenue and operating-income growth, positive headline clues, risk/uncertainty clues, and recent official filings. No aggregate buy ranking or probability is computed.
+- Sources from the existing Streamlit session expire; news requires at least a three-day request, filings seven days, and event times must not be later than the research instant. Annual facts use a prior local filing-date cutoff. Missing evidence stays missing.
+- Added advertised RSS endpoints for Samsung Global Newsroom and NVIDIA Newsroom. These are issuer statements, not independent news or guaranteed catalysts; keep separate. RSS transport has byte limits, host allowlist, timestamp checks, deduplication and process-local cooldown. Feed URLs were verified via official pages but XML response parsing in live operation remains untested.
+- The scanner header links to the new Streamlit board. Static/public site deployment is not changed.
+- Ten board and six RSS tests authored: estimated suite size 258. Latest full suite actually observed remains 218 passed; do not claim 258 passed. The current container cannot resolve github.com for a full checkout.
+- Remaining gates: independent news access/rights, live RSS and SEC/DART verification, Korean structured fundamentals, split-consistent valuation inputs, point-in-time archived inputs, outcome/benchmark validation, automation and deployment. Do not publish or merge to main before these gates.
+
+Official RSS references:
+- https://investor.nvidia.com/investor-resources/rss/default.aspx
+- https://nvidianews.nvidia.com/cats/press_release.xml
+- https://news.samsung.com/global/latest
+- https://news.samsung.com/global/feed/rss

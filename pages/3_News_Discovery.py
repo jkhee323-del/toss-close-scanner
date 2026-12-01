@@ -5,6 +5,7 @@ from time import time
 import streamlit as st
 
 from src.long_term_scanner import analyze_stock
+from src.disclosure_discovery import fetch_disclosures
 from src.news_discovery import WATCHLIST, discovery_rows, fetch_market
 
 st.set_page_config(page_title="뉴스 기반 종목 발굴", page_icon="📰", layout="wide")
@@ -17,10 +18,36 @@ st.caption("데이터: GDELT Project (https://www.gdeltproject.org/) · 발견 �
 def lookup(market, days):
     return fetch_market(market, days)
 
+@st.cache_data(ttl=1800, max_entries=6, show_spinner=False)
+def lookup_disclosures(market, days):
+    return fetch_disclosures(market, days)
+
 market = st.radio("시장", ["KR", "US"], format_func=lambda s: "국내" if s == "KR" else "미국", horizontal=True)
 days = st.selectbox("뉴스 검색 기간", [1, 3, 7], index=1, format_func=lambda n: f"최근 {n}일")
 st.caption("대상: " + ", ".join(item[0] for item in WATCHLIST[market].values()))
-if st.button("뉴스 조회", type="primary"):
+st.subheader("공식 공시")
+st.caption("DART/SEC 공시 제목과 원문 링크입니다. 공시 자체를 호재 또는 악재로 판정하지 않습니다.")
+if st.button("공시 조회", type="primary"):
+    with st.spinner("공식 공시 조회 중"):
+        st.session_state["disclosure_result"] = (market, days, lookup_disclosures(market, days), time())
+disclosures = st.session_state.get("disclosure_result")
+if disclosures and disclosures[:2] == (market, days) and time() - disclosures[3] <= 1800:
+    for symbol, item in disclosures[2].items():
+        with st.container(border=True):
+            st.text(f"{item['name']} · {symbol}")
+            if item["status"] != "ok":
+                status = {"empty": "조회 기간 내 확인 가능한 공시 없음", "rate_limited": "공급원 요청 제한", "not_configured": "SEC_USER_AGENT 설정 필요", "unavailable": "공급원 조회 실패"}
+                st.caption(status.get(item["status"], "조회 불가"))
+            for filing in item["filings"][:10]:
+                st.text(filing["title"])
+                st.caption(filing["source"] + " · " + filing["timestamp"])
+                st.link_button("공시 원문 열기", filing["url"])
+else:
+    st.caption("공시 조회 버튼을 눌러 시작하거나 만료된 결과를 갱신하세요.")
+
+st.divider()
+st.subheader("기업 뉴스")
+if st.button("뉴스 조회"):
     with st.spinner("기업별 뉴스 검색 중"):
         st.session_state["news_discovery_result"] = (market, days, lookup(market, days), time())
 saved = st.session_state.get("news_discovery_result")

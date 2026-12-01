@@ -28,12 +28,20 @@ def read_kis_capture(path: Path, ticker: str) -> pd.DataFrame:
     values = trades[["price", "volume", "accumulated_volume"]].apply(pd.to_numeric, errors="coerce")
     if not np.isfinite(values).all().all() or (values <= 0).any().any() or (values % 1 != 0).any().any():
         raise ValueError("KIS 저장 파일의 가격과 체결 수량은 양의 정수여야 합니다.")
+    totals = values["accumulated_volume"].tolist()
+    volumes = values["volume"].tolist()
+    if totals[0] < volumes[0] or any(
+        current - previous != volume
+        for previous, current, volume in zip(totals, totals[1:], volumes[1:])
+    ):
+        raise ValueError("KIS 저장 파일에 누락·중복·역순 체결이 감지되었습니다.")
     if not pd.to_datetime(trades["timestamp"], utc=True).is_monotonic_increasing:
         raise ValueError("KIS 저장 파일의 체결 순서가 올바르지 않습니다.")
     delta = compute_cvd(trades)
     if delta["session_date"].nunique() != 1:
         raise ValueError("KIS 저장 파일은 한 거래일만 포함해야 합니다.")
-    return delta.assign(price=values["price"].to_numpy(), symbol=ticker, source=CAPTURE_SOURCE)
+    return delta.assign(price=values["price"].to_numpy(), accumulated_volume=values["accumulated_volume"].to_numpy(),
+                        symbol=ticker, source=CAPTURE_SOURCE)
 
 
 def normalize_kis_krx_trades(raw: pd.DataFrame) -> pd.DataFrame:

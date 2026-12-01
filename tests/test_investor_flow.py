@@ -115,3 +115,17 @@ def test_snapshot_is_bound_to_symbol_and_exact_session(tmp_path):
     assert load_snapshot(path, "000660", date) is None
     assert load_snapshot(path, "005930", "2026-11-23") is None
     assert load_snapshot(path, "005930", "2026-11-25") is None
+
+
+def test_krw_amounts_are_not_silently_truncated():
+    dates = pd.bdate_range("2026-11-02", periods=5)
+    raw = pd.DataFrame({"기관합계": [1., 1., 1.5, 1., 1.], "외국인합계": 2}, index=dates)
+    assert summarize_investor_flows(raw, dates[-1]) is None
+
+
+def test_large_krw_totals_do_not_overflow_int64():
+    dates = pd.bdate_range("2026-11-02", periods=5)
+    raw = pd.DataFrame({"기관합계": 2**62, "외국인합계": -(2**62)}, index=dates)
+    result = summarize_investor_flows(raw, dates[-1])
+    assert result["institution_net_krw"] == 5 * (2**62)
+    assert result["foreign_net_krw"] == -5 * (2**62)

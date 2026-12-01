@@ -24,3 +24,12 @@ Sources:
 - https://www.sec.gov/search-filings/edgar-search-assistance/accessing-edgar-data
 - https://dart.fss.or.kr/introduction/content6.do
 - https://opendart.fss.or.kr/guide/detail.do?apiGrpCd=DS003&apiId=2019020
+
+
+## Theme discovery increment
+- Added offline theme page with 24 explicitly curated issuers across 8 market-specific baskets. No news sentiment is inferred from price changes.
+- Existing validated daily-history analyzer is reused at the estimated completed weekday cutoff. Only equal-date, finite observations enter research tables; incomplete baskets do not receive a theme return or rank.
+- Median 20-session price return and positive constituent count describe these small baskets, not a market index or future return. Static current membership is unsuitable for unbiased historical performance testing.
+- Eleven additional synthetic tests authored. Expected suite size: 242, not a verified pass count.
+- Full repository checkout from this execution environment failed DNS resolution. Connector reported no combined commit statuses; workflow completion remains unverified.
+- Before release: confirm live providers, inspect actual basket coverage and official exchange holidays, add point-in-time evidence storage and outcome evaluation, and validate valuation data. Keep main unchanged.

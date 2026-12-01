@@ -71,7 +71,8 @@ def capture(ticker: str, seconds: int, approval_key: str) -> pd.DataFrame:
     raw = pd.DataFrame.from_records(records, columns=KIS_EXECUTION_COLUMNS)
     trades = normalize_kis_krx_trades(raw)
     delta = compute_cvd(trades)
-    return delta.assign(price=trades["price"], source=CAPTURE_SOURCE, symbol=ticker)
+    return delta.assign(price=trades["price"], accumulated_volume=trades["accumulated_volume"],
+                        source=CAPTURE_SOURCE, symbol=ticker)
 
 
 def main() -> None:

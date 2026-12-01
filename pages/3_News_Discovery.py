@@ -1,15 +1,19 @@
 """Independent experimental discovery page. No writes to shared scanner data."""
+from datetime import datetime, timedelta
 from pathlib import Path
+from zoneinfo import ZoneInfo
 from time import time
 
 import streamlit as st
 
 from src.long_term_scanner import analyze_stock
+from src.market_freshness import session_notice
+from src.fundamental_discovery import fetch_fundamentals
 from src.disclosure_discovery import fetch_disclosures
 from src.news_discovery import WATCHLIST, discovery_rows, fetch_market
 
-st.set_page_config(page_title="뉴스 기반 종목 발굴", page_icon="📰", layout="wide")
-st.title("뉴스 기반 종목 발굴")
+st.set_page_config(page_title="기업 종합 분석", page_icon="📰", layout="wide")
+st.title("기업 종합 분석 · 투자 발굴")
 st.caption("실험용 · 국내/미국 각 3종목 · 증권사 인증 불필요")
 st.info("뉴스 제목의 단서를 분류하는 연구 화면입니다. 뉴스 관심 순위는 매수 추천이나 상승 확률이 아닙니다. 기사 본문과 공식 공시를 확인하세요.")
 st.caption("데이터: GDELT Project (https://www.gdeltproject.org/) · 발견 시각은 기사 발행 시각과 다를 수 있습니다.")
@@ -25,8 +29,64 @@ def lookup_disclosures(market, days):
 market = st.radio("시장", ["KR", "US"], format_func=lambda s: "국내" if s == "KR" else "미국", horizontal=True)
 days = st.selectbox("뉴스 검색 기간", [1, 3, 7], index=1, format_func=lambda n: f"최근 {n}일")
 st.caption("대상: " + ", ".join(item[0] for item in WATCHLIST[market].values()))
+st.subheader("주가 기술적 분석")
+st.caption("저장 일봉 기반의 20거래일 분석이며, 투자 수익률이나 상승 확률 예측이 아닙니다.")
+directory = Path("data/history" if market == "KR" else "data/global_history")
+technical_rows = []
+for symbol, (name, _, _) in WATCHLIST[market].items():
+    path = directory / f"{symbol}.csv"
+    tech = analyze_stock(path, 20) if path.is_file() else None
+    if tech is None:
+        st.caption(f"{name}: 저장 데이터 부족 또는 유효성 검사 실패")
+        continue
+    notice = session_notice(tech["기준일"], market)
+    technical_rows.append({"종목": name, "종목코드": symbol, "종가 기준일": tech["기준일"],
+                           "기술 점수": tech["점수"], "20거래일 수익률(%)": tech["기간수익률(%)"],
+                           "거래량 비율": tech["거래량비율"], "최신성": "갱신 확인 필요" if notice["warning"] else "추정 최신"})
+if technical_rows:
+    st.dataframe(technical_rows, hide_index=True, use_container_width=True)
+st.divider()
+
+@st.cache_data(ttl=3600, max_entries=4, show_spinner=False)
+def lookup_financials(market, cutoff):
+    return fetch_fundamentals(market, cutoff)
+
+st.subheader("연간 실적 성장")
+st.caption("연간 공시의 동일 계정·통화·연속 회계기간 비교. 최근 분기 또는 TTM 수치가 아닙니다.")
+if market == "KR":
+    st.info("국내 재무 자동 수집은 공식 데이터 공급원 연동 전입니다. 공시는 아래에서 별도 조회할 수 있습니다.")
+else:
+    cutoff = datetime.now(ZoneInfo("America/New_York")).date() - timedelta(days=1)
+    if st.button("연간 실적 조회"):
+        with st.spinner("공식 재무 데이터 조회 중"):
+            st.session_state["financial_result"] = (market, cutoff, lookup_financials(market, cutoff), time())
+    saved_fin = st.session_state.get("financial_result")
+    if saved_fin and saved_fin[:2] == (market, cutoff) and time() - saved_fin[3] <= 3600:
+        for symbol, item in saved_fin[2].items():
+            with st.container(border=True):
+                st.text(f"{item['name']} · {symbol}")
+                if item["status"] != "ok":
+                    labels = {"not_configured": "SEC_USER_AGENT 설정 필요", "blocked": "공급원 접근 제한", "empty": "비교 가능한 연간 자료 없음", "unavailable": "공급원 조회 실패"}
+                    st.caption(labels.get(item["status"], "자료 없음"))
+                    continue
+                data = item["data"]
+                for key, label in (("revenue", "매출"), ("operating_income", "영업이익"), ("net_income", "순이익")):
+                    pair = data["metrics"][key]
+                    if pair is None:
+                        st.caption(f"{label}: 비교 가능 자료 부족")
+                        continue
+                    cur, prev, growth = pair["current"], pair["previous"], pair["growth_pct"]
+                    pct = f"{growth:+.1f}%" if growth is not None else "증감률 미산정"
+                    st.text(f"{label}: USD {cur['value']:,.0f} · {pct}")
+                    st.caption(f"당기 {cur['end']} / 전기 {prev['end']} · 전기 USD {prev['value']:,.0f} · 공시일 {cur['filed']}")
+                if data["operating_margin_pct"] is not None:
+                    st.text(f"연간 영업이익률: {data['operating_margin_pct']:.1f}%")
+                st.link_button("SEC 원자료 열기", data["source"])
+    else:
+        st.caption("조회 버튼을 눌러 실적을 확인하세요.")
+st.divider()
 st.subheader("공식 공시")
-st.caption("DART/SEC 공시 제목과 원문 링크입니다. 공시 자체를 호재 또는 악재로 판정하지 않습니다.")
+st.caption("DART/SEC 공시 제목과 원문 링크입니다. DART는 최근 5영업일 범위의 RSS만 제공합니다. 공시 자체를 호재 또는 악재로 판정하지 않습니다.")
 if st.button("공시 조회", type="primary"):
     with st.spinner("공식 공시 조회 중"):
         st.session_state["disclosure_result"] = (market, days, lookup_disclosures(market, days), time())

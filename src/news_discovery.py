@@ -5,12 +5,17 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 import re
 import time
+import threading
+from email.utils import parsedate_to_datetime
 import unicodedata
 from urllib.parse import urlsplit
 
 import requests
 
 ENDPOINT = "https://api.gdeltproject.org/api/v2/doc/doc"
+_GDELT_LOCK = threading.Lock()
+_GDELT_NEXT = 0.0
+_GDELT_BLOCKED = 0.0
 # Explicit small pilot universe. Queries are company names, not ambiguous tickers.
 WATCHLIST = {
     "KR": {
@@ -115,20 +120,45 @@ def parse_articles(payload: dict, aliases: tuple[str, ...], now: datetime, days:
     return unique
 
 
+def _request_gdelt(params):
+    """Single-process request spacing and circuit break; no retry on HTTP 429."""
+    global _GDELT_NEXT, _GDELT_BLOCKED
+    with _GDELT_LOCK:
+        if time.monotonic() < _GDELT_BLOCKED:
+            raise requests.RequestException("GDELT cooldown active")
+        delay = _GDELT_NEXT - time.monotonic()
+        if delay > 0:
+            time.sleep(delay)
+        try:
+            response = requests.get(ENDPOINT, params=params, timeout=(5, 15))
+            if getattr(response, "status_code", None) == 429:
+                retry = response.headers.get("Retry-After", "")
+                seconds = 1800.0
+                try:
+                    seconds = max(seconds, float(retry))
+                except (ValueError, TypeError):
+                    try:
+                        seconds = max(seconds, (parsedate_to_datetime(retry) - datetime.now(timezone.utc)).total_seconds())
+                    except (ValueError, TypeError, OverflowError):
+                        pass
+                _GDELT_BLOCKED = time.monotonic() + seconds
+            response.raise_for_status()
+            return response
+        finally:
+            _GDELT_NEXT = time.monotonic() + 6
+
+
 def fetch_market(market: str, days: int = 3) -> dict:
     """Bounded, explicit live lookup; failures are distinct from empty coverage."""
     if market not in WATCHLIST or not 1 <= days <= 7:
         raise ValueError("Unsupported market or window")
     output = {}
     for index, (symbol, (name, query, aliases)) in enumerate(WATCHLIST[market].items()):
-        if index:
-            time.sleep(6)
         try:
-            response = requests.get(ENDPOINT, params={
+            response = _request_gdelt({
                 "query": '"' + query + '"', "mode": "ArtList", "format": "json",
                 "maxrecords": 50, "timespan": f"{days}d", "sort": "DateDesc",
-            }, timeout=(5, 15))
-            response.raise_for_status()
+            })
             rows = parse_articles(response.json(), aliases, datetime.now(timezone.utc), days)
             output[symbol] = {"name": name, "status": "ok" if rows else "empty", "articles": rows}
         except (requests.RequestException, ValueError, TypeError):

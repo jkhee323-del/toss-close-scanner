@@ -1,0 +1,74 @@
+from datetime import datetime, timezone
+from unittest.mock import Mock
+
+import pytest
+import requests
+
+from src import news_discovery as news
+from src import disclosure_discovery as filings
+
+NOW = datetime(2026, 12, 1, 9, tzinfo=timezone.utc)
+
+
+def test_gdelt_429_stops_remaining_requests(monkeypatch):
+    monkeypatch.setattr(news, "_GDELT_NEXT", 0.0)
+    monkeypatch.setattr(news, "_GDELT_BLOCKED", 0.0)
+    response = Mock(status_code=429, headers={"Retry-After": "3600"})
+    response.raise_for_status.side_effect = requests.HTTPError("429")
+    get = Mock(return_value=response)
+    monkeypatch.setattr(news.requests, "get", get)
+    result = news.fetch_market("KR")
+    assert get.call_count == 1
+    assert all(x["status"] == "unavailable" for x in result.values())
+    news.fetch_market("US")
+    assert get.call_count == 1
+    assert news._GDELT_BLOCKED > news.time.monotonic() + 3500
+
+
+def test_dart_rss_company_time_and_link():
+    item = "<item><title>(유가)삼성전자 - 공급계약</title><link>https://dart.fss.or.kr/dsaf001/main.do?rcpNo=20261201000001</link><pubDate>Tue, 01 Dec 2026 08:00:00 GMT</pubDate></item>"
+    other = item.replace("삼성전자", "다른회사")
+    future = item.replace("08:00", "10:00").replace("000001", "000002")
+    bad = item.replace("dart.fss.or.kr", "example.com").replace("000001", "000003")
+    xml = ("<rss><channel>" + item + item + other + future + bad + "</channel></rss>").encode()
+    rows = filings.parse_dart(xml, "005930", NOW, 3)
+    assert len(rows) == 1
+    assert rows[0]["source"] == "DART"
+    assert rows[0]["kind"] == "공시"
+    assert "signal" not in rows[0]
+
+
+def test_invalid_rss_is_not_empty():
+    with pytest.raises(ValueError):
+        filings.parse_dart(b"<!DOCTYPE rss><rss/>", "005930", NOW, 3)
+
+
+def test_sec_company_and_acceptance_time():
+    payload = {"cik": "1045810", "filings": {"recent": {
+        "form": ["8-K", "10-Q", "4"],
+        "accessionNumber": ["0001045810-26-000001", "0001045810-26-000002", "0001045810-26-000003"],
+        "acceptanceDateTime": ["2026-12-01T08:00:00Z", "2026-12-01T10:00:00Z", "2026-12-01T08:00:00Z"],
+        "primaryDocument": ["a.htm", "b.htm", "c.xml"],
+    }}}
+    rows = filings.parse_sec(payload, "NVDA", NOW, 3)
+    assert len(rows) == 1
+    assert rows[0]["url"].startswith("https://www.sec.gov/Archives/edgar/data/1045810/")
+    with pytest.raises(ValueError):
+        filings.parse_sec(payload, "TSLA", NOW, 3)
+
+
+def test_sec_missing_contact_skips_network(monkeypatch):
+    monkeypatch.delenv("SEC_USER_AGENT", raising=False)
+    get = Mock()
+    monkeypatch.setattr(filings.requests, "get", get)
+    result = filings.fetch_disclosures("US")
+    assert not get.called
+    assert all(x["status"] == "not_configured" for x in result.values())
+
+
+def test_dart_429_stops_remaining_requests(monkeypatch):
+    get = Mock(return_value=Mock(status_code=429))
+    monkeypatch.setattr(filings.requests, "get", get)
+    result = filings.fetch_disclosures("KR")
+    assert get.call_count == 1
+    assert all(x["status"] == "rate_limited" for x in result.values())

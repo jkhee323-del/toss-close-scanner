@@ -1,5 +1,6 @@
 """Independent experimental discovery page. No writes to shared scanner data."""
 from pathlib import Path
+from time import time
 
 import streamlit as st
 
@@ -21,10 +22,10 @@ days = st.selectbox("뉴스 검색 기간", [1, 3, 7], index=1, format_func=lamb
 st.caption("대상: " + ", ".join(item[0] for item in WATCHLIST[market].values()))
 if st.button("뉴스 조회", type="primary"):
     with st.spinner("기업별 뉴스 검색 중"):
-        st.session_state["news_discovery_result"] = (market, days, lookup(market, days))
+        st.session_state["news_discovery_result"] = (market, days, lookup(market, days), time())
 saved = st.session_state.get("news_discovery_result")
-if not saved or saved[:2] != (market, days):
-    st.info("뉴스 조회 버튼을 눌러 분석을 시작하세요.")
+if not saved or saved[:2] != (market, days) or len(saved) != 4 or time() - saved[3] > 1800:
+    st.info("뉴스 조회 버튼을 눌러 분석을 시작하거나 만료된 결과를 갱신하세요.")
     st.stop()
 
 results = saved[2]
@@ -37,7 +38,7 @@ if not rows:
     st.stop()
 
 st.subheader("오늘의 뉴스 검토 후보")
-st.caption("매체 수와 중복 제거된 기사 수에 따른 관심 순서입니다. 같은 사건의 재보도는 남을 수 있습니다.")
+st.caption("종목별 최대 50건 조회 결과 안에서 매체 수와 중복 제거된 기사 수에 따른 관심 순서입니다. 같은 사건의 재보도는 남을 수 있습니다.")
 directory = Path("data/history" if market == "KR" else "data/global_history")
 for row in rows:
     with st.container(border=True):

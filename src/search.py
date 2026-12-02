@@ -105,61 +105,127 @@ def _rank(q: str, *fields: str) -> int | None:
 
 
 # ── 한국 종목 목록 ─────────────────────────────────────────────────────────
-def load_kr_listing(data_dir: str | Path = "data", online: bool = True) -> pd.DataFrame:
-    """Code, Name, market 목록. 우선순위: 온라인 KRX > 저장된 캐시 > 스냅샷 > universe.csv"""
-    d = Path(data_dir)
-    frames: list[pd.DataFrame] = []
+def _clean_kr_names(frame, market="저장 데이터"):
+    """Normalize provider/cache rows; never accept placeholders as names."""
+    if not isinstance(frame, pd.DataFrame) or not {"Code", "Name"} <= set(frame.columns):
+        return pd.DataFrame(columns=["Code", "Name", "market"])
+    x = frame[["Code", "Name"]].copy()
+    x["market"] = frame["market"] if "market" in frame else market
+    x = x.dropna(subset=["Code", "Name"])
+    x["Code"] = x["Code"].astype(str).str.strip().str.upper().str.zfill(6)
+    x["Name"] = x["Name"].astype(str).str.strip()
+    good = (x["Code"].str.fullmatch(r"[0-9A-Z]{6}") &
+            x["Name"].ne("") & x["Name"].str.lower().ne("nan") &
+            x["Name"].str.lower().ne("none") &
+            x["Name"].str.lower().ne("null") &
+            x["Name"].str.upper().ne(x["Code"]) &
+            ~x["Name"].str.fullmatch(r"\d+"))
+    return x.loc[good].drop_duplicates("Code").reset_index(drop=True)
 
-    if online:
+
+def _cached_krx_names():
+    """Read public FDR cache directly; avoid its separate KRX date endpoint.
+
+    Only extract name/code/market, never store downloaded price fields.
+    Look back at most seven calendar days; fail closed on malformed listings.
+    """
+    from datetime import datetime, timedelta
+    from io import BytesIO
+    from zoneinfo import ZoneInfo
+    import requests
+
+    today = datetime.now(ZoneInfo("Asia/Seoul")).date()
+    for offset in range(7):
+        day = (today - timedelta(days=offset)).isoformat()
+        url = ("https://raw.githubusercontent.com/FinanceData/fdr_krx_data_cache/"
+               "refs/heads/master/data/listing/krx/" + day + ".csv")
         try:
-            import FinanceDataReader as fdr
+            with requests.get(url, timeout=(3, 6), stream=True) as response:
+                if response.status_code == 404:
+                    continue
+                response.raise_for_status()
+                chunks = bytearray()
+                for chunk in response.iter_content(chunk_size=65536):
+                    chunks.extend(chunk)
+                    if len(chunks) > 2_000_000:
+                        raise ValueError("Listing too large")
+            raw = pd.read_csv(BytesIO(chunks), dtype={"Code": str},
+                              usecols=["Code", "Name", "Market"])
+            raw = raw.rename(columns={"Market": "market"})
+            raw = raw.loc[raw.market.isin(["KOSPI", "KOSDAQ", "KOSPI GLOBAL", "KOSDAQ GLOBAL"])]
+            clean = _clean_kr_names(raw)
+            if len(clean) >= 1000:
+                return clean
+        except (requests.RequestException, ValueError, OSError, pd.errors.ParserError):
+            # Stop on transport denial/failure instead of repeatedly hitting a blocked host.
+            break
+    return _clean_kr_names(None)
 
-            fresh = []
-            for market in ("KOSPI", "KOSDAQ"):
-                x = fdr.StockListing(market)[["Code", "Name"]].copy()
-                x["market"] = market
-                fresh.append(x)
-            fresh = pd.concat(fresh, ignore_index=True)
-            fresh["Code"] = fresh["Code"].astype(str).str.zfill(6)
-            frames.append(fresh)
-            try:  # 다음에 오프라인이어도 종목명이 보이도록 저장
-                fresh.to_csv(d / "kr_names.csv", index=False, encoding="utf-8-sig")
-            except Exception:
-                pass
-        except Exception:
-            pass
 
+def load_kr_listing(data_dir: str | Path = "data", online: bool = True) -> pd.DataFrame:
+    """Keep last-known names; use supported listing endpoints independently."""
+    d = Path(data_dir)
+    frames = []
     cache = d / "kr_names.csv"
     if cache.exists():
         try:
-            frames.append(pd.read_csv(cache, dtype={"Code": str}))
-        except Exception:
+            frames.append(_clean_kr_names(pd.read_csv(cache, dtype={"Code": str})))
+        except (OSError, ValueError, pd.errors.ParserError):
             pass
-
-    snap = d / "latest_snapshot.csv"
-    if snap.exists():
+    for filename, market in (("latest_snapshot.csv", "저장 데이터"), ("universe.csv", "로컬")):
         try:
-            s = pd.read_csv(snap, dtype={"symbol": str})
-            frames.append(pd.DataFrame({"Code": s["symbol"].astype(str).str.zfill(6),
-                                        "Name": s["name"].astype(str), "market": "저장 데이터"}))
-        except Exception:
+            frame = pd.read_csv(d / filename, dtype={"symbol": str})
+            frames.append(_clean_kr_names(frame.rename(columns={"symbol": "Code", "name": "Name"}), market))
+        except (OSError, ValueError, pd.errors.ParserError):
             pass
-
-    uni = d / "universe.csv"
-    if uni.exists():
+    if online:
+        fresh = []
         try:
-            u = pd.read_csv(uni, dtype={"symbol": str})
-            frames.append(pd.DataFrame({"Code": u["symbol"].astype(str).str.zfill(6),
-                                        "Name": u["name"].astype(str), "market": "로컬"}))
-        except Exception:
-            pass
-
-    if not frames:
-        return pd.DataFrame(columns=["Code", "Name", "market"])
-    out = pd.concat(frames, ignore_index=True)
-    out["Code"] = out["Code"].astype(str).str.zfill(6)
-    out = out[out["Name"].astype(str) != out["Code"]]  # 코드가 이름으로 저장된 행 제외
-    return out.drop_duplicates("Code", keep="first").reset_index(drop=True)
+            import FinanceDataReader as fdr
+        except ImportError:
+            fdr = None
+        if fdr is not None:
+            # Do not discard KOSPI when KOSDAQ is unavailable (or vice versa).
+            for market in ("KOSPI", "KOSDAQ"):
+                try:
+                    raw = fdr.StockListing(market)
+                    fresh.append(_clean_kr_names(raw, market))
+                except Exception:
+                    continue
+            known = {p.stem for p in (d / "history").glob("*.csv")}
+            covered = set().union(*(set(x["Code"]) for x in fresh)) if fresh else set()
+            if not covered or (known - covered) or len(covered) < 1000:
+                # Documented alternate description listing, which also covers preferred shares.
+                try:
+                    raw = fdr.StockListing("KRX-DESC")
+                    if "Market" in raw.columns:
+                        raw = raw.rename(columns={"Market": "market"})
+                        raw = raw.loc[raw["market"].isin(["KOSPI", "KOSDAQ", "KOSPI GLOBAL", "KOSDAQ GLOBAL"])]
+                    fresh.append(_clean_kr_names(raw, "한국"))
+                except Exception:
+                    pass
+        known = {p.stem for p in (d / "history").glob("*.csv")}
+        covered = set().union(*(set(x["Code"]) for x in fresh)) if fresh else set()
+        if len(covered) < 1000 or (known - covered):
+            fresh.append(_cached_krx_names())
+        if any(not frame.empty for frame in fresh):
+            # Merge valid old names; an incomplete online response must not destroy cache.
+            merged = pd.concat(fresh + frames, ignore_index=True).drop_duplicates("Code", keep="first")
+            try:
+                import os
+                from tempfile import NamedTemporaryFile
+                d.mkdir(parents=True, exist_ok=True)
+                with NamedTemporaryFile(dir=d, suffix=".csv", delete=False) as handle:
+                    tmp = Path(handle.name)
+                try:
+                    merged.to_csv(tmp, index=False, encoding="utf-8-sig")
+                    os.replace(tmp, cache)
+                finally:
+                    tmp.unlink(missing_ok=True)
+            except OSError:
+                pass
+            return merged.reset_index(drop=True)
+    return pd.concat(frames, ignore_index=True).drop_duplicates("Code", keep="first").reset_index(drop=True) if frames else _clean_kr_names(None)
 
 
 # ── 검색 ───────────────────────────────────────────────────────────────────

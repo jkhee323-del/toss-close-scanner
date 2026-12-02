@@ -2,7 +2,7 @@ name: One-time live investment diagnostics (lab)
 on:
   pull_request:
     branches: [accuracy-lab]
-    types: [opened]
+    types: [opened, synchronize]
   workflow_dispatch:
 permissions:
   contents: read
@@ -23,6 +23,8 @@ jobs:
       - name: Check existing lab regression suite
         run: python -m pytest tests/ -q
       - name: Diagnose public source access without credentials or publishing
+        # Already verified once. Do not keep retrying blocked news providers.
+        if: github.event.action == 'opened'
         run: |
           python - <<'PY'
           from datetime import datetime, timezone

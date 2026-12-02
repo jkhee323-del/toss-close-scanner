@@ -74,3 +74,19 @@ def test_missing_stale_invalid_and_future_never_pass(tmp_path):
     assert statuses["000660"] == "future"
     assert statuses["005380"] == "invalid"
     assert report["markets"]["KR"]["current"] == 8
+
+
+def test_bootstrap_reports_sanitized_provider_failure(tmp_path, monkeypatch):
+    import sys
+    from types import SimpleNamespace
+    from src import kr_naver_provider
+    from src.lab_refresh_validation import bootstrap_kr, BootstrapFailure
+
+    def unavailable(*args, **kwargs):
+        raise ValueError("raw provider detail must not be published")
+
+    monkeypatch.setattr(kr_naver_provider, "fetch_naver_ohlcv", unavailable)
+    monkeypatch.setitem(sys.modules, "yfinance", SimpleNamespace(download=unavailable))
+    with pytest.raises(BootstrapFailure, match="^naver_fetch_or_schema$"):
+        bootstrap_kr(tmp_path, NOW)
+    assert not (tmp_path / "history" / "247540.csv").exists()

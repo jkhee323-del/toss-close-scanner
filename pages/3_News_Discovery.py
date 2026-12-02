@@ -65,7 +65,7 @@ cutoff = datetime.now(ZoneInfo("Asia/Seoul" if market == "KR" else "America/New_
 if st.button("연간 실적 조회", disabled=not live_enabled):
     with st.spinner("공식 재무 데이터 조회 중"):
         st.session_state["financial_result"] = (market, cutoff, lookup_financials(market, cutoff), time())
-saved_fin = st.session_state.get("financial_result")
+saved_fin = st.session_state.get("financial_result") if live_enabled else None
 if saved_fin and saved_fin[:2] == (market, cutoff) and 0 <= time() - saved_fin[3] <= 3600:
     for symbol, item in saved_fin[2].items():
         with st.container(border=True):
@@ -88,7 +88,7 @@ if saved_fin and saved_fin[:2] == (market, cutoff) and 0 <= time() - saved_fin[3
                 st.text(f"연간 영업이익률: {data['operating_margin_pct']:.1f}%")
             st.link_button("공식 원자료 열기", data["source"])
 else:
-    st.caption("조회 버튼을 눌러 실적을 확인하세요.")
+    st.caption("조회 버튼을 눌러 실적을 확인하세요." if live_enabled else "실적 조회 비활성화 상태")
 
 st.divider()
 st.subheader("공식 공시")
@@ -96,8 +96,8 @@ st.caption("DART/SEC 공시 제목과 원문 링크입니다. DART는 최근 5�
 if st.button("공시 조회", type="primary", disabled=not live_enabled):
     with st.spinner("공식 공시 조회 중"):
         st.session_state["disclosure_result"] = (market, days, lookup_disclosures(market, days), time())
-disclosures = st.session_state.get("disclosure_result")
-if disclosures and disclosures[:2] == (market, days) and time() - disclosures[3] <= 1800:
+disclosures = st.session_state.get("disclosure_result") if live_enabled else None
+if disclosures and disclosures[:2] == (market, days) and 0 <= time() - disclosures[3] <= 1800:
     for symbol, item in disclosures[2].items():
         with st.container(border=True):
             st.text(f"{item['name']} · {symbol}")
@@ -109,7 +109,7 @@ if disclosures and disclosures[:2] == (market, days) and time() - disclosures[3]
                 st.caption(filing["source"] + " · " + filing["timestamp"])
                 st.link_button("공시 원문 열기", filing["url"])
 else:
-    st.caption("공시 조회 버튼을 눌러 시작하거나 만료된 결과를 갱신하세요.")
+    st.caption("공시 조회 버튼을 눌러 시작하거나 만료된 결과를 갱신하세요." if live_enabled else "공시 조회 비활성화 상태")
 
 st.divider()
 @st.cache_data(ttl=3600, max_entries=6, show_spinner=False)
@@ -121,7 +121,7 @@ st.caption("삼성전자 및 엔비디아 공식 RSS · 회사의 자체 발표�
 if st.button("기업 발표 조회", disabled=not live_enabled):
     with st.spinner("공식 RSS 조회 중"):
         st.session_state["issuer_result"] = (market, days, lookup_releases(market, days), time())
-issuer = st.session_state.get("issuer_result")
+issuer = st.session_state.get("issuer_result") if live_enabled else None
 if issuer and issuer[:2] == (market, days) and 0 <= time() - issuer[3] <= 3600:
     for symbol, item in issuer[2].items():
         with st.container(border=True):
@@ -134,15 +134,15 @@ if issuer and issuer[:2] == (market, days) and 0 <= time() - issuer[3] <= 3600:
                 st.caption("기업 공식 발표 · 발행 " + release["published"])
                 st.link_button("공식 발표 원문", release["url"])
 else:
-    st.caption("기업 발표 조회 버튼으로 확인하세요.")
+    st.caption("기업 발표 조회 버튼으로 확인하세요." if live_enabled else "기업 발표 조회 비활성화 상태")
 st.divider()
 st.subheader("기업 뉴스")
 if st.button("뉴스 조회", disabled=not live_enabled):
     with st.spinner("기업별 뉴스 검색 중"):
         st.session_state["news_discovery_result"] = (market, days, lookup(market, days), time())
-saved = st.session_state.get("news_discovery_result")
-if not saved or saved[:2] != (market, days) or len(saved) != 4 or time() - saved[3] > 1800:
-    st.info("뉴스 조회 버튼을 눌러 분석을 시작하거나 만료된 결과를 갱신하세요.")
+saved = st.session_state.get("news_discovery_result") if live_enabled else None
+if not saved or saved[:2] != (market, days) or len(saved) != 4 or not 0 <= time() - saved[3] <= 1800:
+    st.info("뉴스 조회 버튼을 눌러 분석을 시작하거나 만료된 결과를 갱신하세요." if live_enabled else "뉴스 조회 비활성화 상태")
     st.stop()
 
 results = saved[2]

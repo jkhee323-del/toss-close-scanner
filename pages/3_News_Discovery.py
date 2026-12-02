@@ -56,36 +56,36 @@ def lookup_financials(market, cutoff):
 st.subheader("연간 실적 성장")
 st.caption("연간 공시의 동일 계정·통화·연속 회계기간 비교. 최근 분기 또는 TTM 수치가 아닙니다.")
 if market == "KR":
-    st.info("국내 재무 자동 수집은 공식 데이터 공급원 연동 전입니다. 공시는 아래에서 별도 조회할 수 있습니다.")
-else:
-    cutoff = datetime.now(ZoneInfo("America/New_York")).date() - timedelta(days=1)
-    if st.button("연간 실적 조회"):
-        with st.spinner("공식 재무 데이터 조회 중"):
-            st.session_state["financial_result"] = (market, cutoff, lookup_financials(market, cutoff), time())
-    saved_fin = st.session_state.get("financial_result")
-    if saved_fin and saved_fin[:2] == (market, cutoff) and time() - saved_fin[3] <= 3600:
-        for symbol, item in saved_fin[2].items():
-            with st.container(border=True):
-                st.text(f"{item['name']} · {symbol}")
-                if item["status"] != "ok":
-                    labels = {"not_configured": "SEC_USER_AGENT 설정 필요", "blocked": "공급원 접근 제한", "empty": "비교 가능한 연간 자료 없음", "unavailable": "공급원 조회 실패"}
-                    st.caption(labels.get(item["status"], "자료 없음"))
+    st.caption("국내: 연결 사업보고서 기준 · 인증키 미설정 시 조회하지 않음. 과거 시점 재구성에는 사용하지 않습니다.")
+cutoff = datetime.now(ZoneInfo("Asia/Seoul" if market == "KR" else "America/New_York")).date() - timedelta(days=1)
+if st.button("연간 실적 조회"):
+    with st.spinner("공식 재무 데이터 조회 중"):
+        st.session_state["financial_result"] = (market, cutoff, lookup_financials(market, cutoff), time())
+saved_fin = st.session_state.get("financial_result")
+if saved_fin and saved_fin[:2] == (market, cutoff) and 0 <= time() - saved_fin[3] <= 3600:
+    for symbol, item in saved_fin[2].items():
+        with st.container(border=True):
+            st.text(f"{item['name']} · {symbol}")
+            if item["status"] != "ok":
+                labels = {"not_configured": "OPENDART_API_KEY 설정 필요" if market == "KR" else "SEC_USER_AGENT 설정 필요", "blocked": "공급원 접근 제한", "empty": "비교 가능한 연간 자료 없음", "unavailable": "공급원 조회 실패"}
+                st.caption(labels.get(item["status"], "자료 없음"))
+                continue
+            data = item["data"]
+            for key, label in (("revenue", "매출"), ("operating_income", "영업이익"), ("net_income", "순이익")):
+                pair = data["metrics"][key]
+                if pair is None:
+                    st.caption(f"{label}: 비교 가능 자료 부족")
                     continue
-                data = item["data"]
-                for key, label in (("revenue", "매출"), ("operating_income", "영업이익"), ("net_income", "순이익")):
-                    pair = data["metrics"][key]
-                    if pair is None:
-                        st.caption(f"{label}: 비교 가능 자료 부족")
-                        continue
-                    cur, prev, growth = pair["current"], pair["previous"], pair["growth_pct"]
-                    pct = f"{growth:+.1f}%" if growth is not None else "증감률 미산정"
-                    st.text(f"{label}: USD {cur['value']:,.0f} · {pct}")
-                    st.caption(f"당기 {cur['end']} / 전기 {prev['end']} · 전기 USD {prev['value']:,.0f} · 공시일 {cur['filed']}")
-                if data["operating_margin_pct"] is not None:
-                    st.text(f"연간 영업이익률: {data['operating_margin_pct']:.1f}%")
-                st.link_button("SEC 원자료 열기", data["source"])
-    else:
-        st.caption("조회 버튼을 눌러 실적을 확인하세요.")
+                cur, prev, growth = pair["current"], pair["previous"], pair["growth_pct"]
+                pct = f"{growth:+.1f}%" if growth is not None else "증감률 미산정"
+                st.text(f"{label}: {data['currency']} {cur['value']:,.0f} · {pct}")
+                st.caption(f"당기 {cur['end']} / 전기 {prev['end']} · 전기 {data['currency']} {prev['value']:,.0f} · 공시일 {cur['filed']}")
+            if data["operating_margin_pct"] is not None:
+                st.text(f"연간 영업이익률: {data['operating_margin_pct']:.1f}%")
+            st.link_button("공식 원자료 열기", data["source"])
+else:
+    st.caption("조회 버튼을 눌러 실적을 확인하세요.")
+
 st.divider()
 st.subheader("공식 공시")
 st.caption("DART/SEC 공시 제목과 원문 링크입니다. DART는 최근 5영업일 범위의 RSS만 제공합니다. 공시 자체를 호재 또는 악재로 판정하지 않습니다.")

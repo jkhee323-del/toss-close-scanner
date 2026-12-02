@@ -1,11 +1,13 @@
 """Combined research board: local price data plus fresh explicitly collected evidence."""
 from datetime import datetime, timezone
 from time import time
+import os
 
 import streamlit as st
 
 from src.investment_board import build_research_board
-from src.theme_discovery import scan_baskets
+from src.theme_discovery import BASKETS, scan_baskets
+from src.valuation_research import load_reviewed_inputs, relative_valuation
 
 st.set_page_config(page_title="투자 종목 발굴", page_icon="🔎", layout="wide")
 st.title("투자 종목 발굴")
@@ -34,6 +36,20 @@ news = recent("news_discovery_result", 1800, 3)
 filings = recent("disclosure_result", 1800, 7)
 financials = recent("financial_result", 3600)
 rows = build_research_board(market, themes, news, filings, financials, instant)
+# Optional reviewed data is not assumed to exist or to be independently certified.
+valuation_path = os.getenv("REVIEWED_VALUATION_PATH", "").strip()
+valuation_inputs = load_reviewed_inputs(valuation_path) if valuation_path else {}
+valuations = {}
+for members in BASKETS[market].values():
+    valuations.update(relative_valuation(members, valuation_inputs, market, themes["expected_date"]))
+for row in rows:
+    value = valuations.get(row["symbol"])
+    if value and row["price_date"] == value["price_date"]:
+        row["valuation"] = value
+        if value["below_both_peer_medians"]:
+            row["flags"].append("동일 테마 저배수 검토")
+    else:
+        row["valuation"] = None
 
 st.page_link("pages/3_News_Discovery.py", label="뉴스(3일 이상) · 공시(7일) · 연간 실적 조회하기")
 st.page_link("pages/4_Theme_Discovery.py", label="테마별 분석")
@@ -47,7 +63,7 @@ c4.metric("공시 확인 기업", sum(r["filing_status"] == "공시 확인" for 
 st.caption(f"추정 완료 거래일 {themes['expected_date']} · 휴장·갱신 지연 시 주가 후보가 제외될 수 있습니다.")
 
 selection = st.radio("발굴 유형", ["전체", "주가 상승 추세 검토", "실적 성장 검토", "긍정 뉴스 원문 확인",
-                                    "위험·상충 뉴스 확인", "공시 원문 확인"], horizontal=True)
+                                    "위험·상충 뉴스 확인", "공시 원문 확인", "동일 테마 저배수 검토"], horizontal=True)
 selected = [r for r in rows if selection == "전체" or selection in r["flags"]]
 if not selected:
     st.warning("조건에 맞는 검토 근거가 없습니다. 자료 미조회 또는 접근 제한일 수 있습니다.")
@@ -64,5 +80,19 @@ else:
             if metrics:
                 st.text(f"연간 매출 {metrics['revenue_growth_pct']:+.1f}% · 영업이익 {metrics['operating_growth_pct']:+.1f}%")
                 st.caption(f"회계연도 종료일: {metrics['fiscal_end']}")
-            st.caption("기업 가치·밸류에이션: 검증된 주당 지표 미확보. 저평가 판정 보류.")
+            value = row["valuation"]
+            if not value:
+                st.caption("PER·PBR: 동일 기준의 검토된 시가총액·지배주주 재무 자료 미확보.")
+            else:
+                pe = f"{value['pe']:.2f}배" if value["pe"] is not None else "산정 불가"
+                pb = f"{value['pb']:.2f}배" if value["pb"] is not None else "산정 불가"
+                st.text(f"연간 PER {pe} · PBR {pb}")
+                st.caption(f"시가총액 기준일 {value['price_date']} · 회계연도 종료 {value['fiscal_end']} · 입력 자료 제공자의 검토 표시, 독립 검증 아님")
+                if value["risk"]:
+                    st.warning("이익 또는 보통주 자기자본이 0 이하입니다.")
+                if value["below_both_peer_medians"] is not None:
+                    st.caption(f"테마 중앙값 PER {value['peer_pe_median']:.2f}배 / PBR {value['peer_pb_median']:.2f}배")
+                st.link_button("시가총액 출처", value["price_source"])
+                st.link_button("재무 자료 출처", value["financial_source"])
+                st.caption("낮은 배수는 적정 가치보다 저렴하다는 증거가 아닙니다.")
 st.caption("뉴스·공시의 영향 방향은 원문 및 시장 반영 여부 확인이 필요합니다. 실적·주가 자료가 없는 기업은 해당 조건에서 제외됩니다.")

@@ -1,0 +1,55 @@
+name: Lab deployment price verification
+on:
+  push:
+    branches: [accuracy-lab]
+    paths:
+      - '.github/workflows/lab-deployment-price-verification.yml'
+      - 'src/lab_refresh_validation.py'
+      - 'tests/test_lab_refresh_validation.py'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: lab-deployment-price-verification
+  cancel-in-progress: true
+jobs:
+  validate:
+    if: github.ref == 'refs/heads/accuracy-lab'
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+          cache: pip
+      - run: python -m pip install -r requirements.txt pytest
+      - name: Compile and run complete regression suite before refresh
+        run: |
+          python -m compileall -q app.py main.py pages src tests
+          python -m pytest tests/ -q
+      - name: Attempt existing global refresh in isolated checkout
+        id: refresh
+        continue-on-error: true
+        run: python -m src.auto_update --market global
+      - name: Check all pilot prices and attempt missing Korean bootstrap
+        id: coverage
+        if: always() && steps.refresh.outcome != 'skipped'
+        run: python -m src.lab_refresh_validation --bootstrap-kr --report lab-verification/price-coverage.json
+      - name: Confirm production scanner still works with refreshed bundle
+        if: steps.refresh.outcome == 'success' && steps.coverage.outcome == 'success'
+        run: |
+          python -m src.production_smoke
+          python -m pytest tests/test_streamlit_multipage.py tests/test_streamlit_overseas_readonly.py -q
+      - name: Upload verification report only (no raw provider data)
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: lab-price-verification-${{ github.run_id }}
+          path: lab-verification/price-coverage.json
+          if-no-files-found: ignore
+      - name: Reject incomplete provider refresh
+        if: always() && steps.refresh.outcome == 'failure'
+        run: exit 1

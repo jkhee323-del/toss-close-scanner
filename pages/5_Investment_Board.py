@@ -11,6 +11,9 @@ from src.valuation_research import load_reviewed_inputs, relative_valuation
 
 st.set_page_config(page_title="투자 종목 발굴", page_icon="🔎", layout="wide")
 st.title("투자 종목 발굴")
+live_enabled = os.getenv("ENABLE_RESEARCH_LIVE_PROVIDERS", "").strip() == "1"
+if not live_enabled:
+    st.info("검증용 미리보기: 저장 주가만 분석합니다. 뉴스·공시·재무·가치평가 자료는 비활성화 상태입니다.")
 st.caption("실험용 · 국내/미국 각각 12종목 · 종목별 확인 가능한 근거만 표시")
 st.info("주가 추세, 실적 성장, 뉴스 및 공시를 각각 검토하는 화면입니다. 종합 매수 점수와 미래 수익률은 검증 전 제공하지 않습니다.")
 market = st.radio("시장", ["KR", "US"], format_func=lambda x: "국내" if x == "KR" else "미국", horizontal=True)
@@ -20,6 +23,8 @@ def price_data(market, bucket):
     return scan_baskets(market)
 
 def recent(key, max_age, min_days=None):
+    if not live_enabled:
+        return {}
     saved = st.session_state.get(key)
     if not saved or len(saved) != 4 or saved[0] != market:
         return {}
@@ -37,7 +42,7 @@ filings = recent("disclosure_result", 1800, 7)
 financials = recent("financial_result", 3600)
 rows = build_research_board(market, themes, news, filings, financials, instant)
 # Optional reviewed data is not assumed to exist or to be independently certified.
-valuation_path = os.getenv("REVIEWED_VALUATION_PATH", "").strip()
+valuation_path = os.getenv("REVIEWED_VALUATION_PATH", "").strip() if live_enabled else ""
 valuation_inputs = load_reviewed_inputs(valuation_path) if valuation_path else {}
 valuations = {}
 for members in BASKETS[market].values():
@@ -53,7 +58,7 @@ for row in rows:
 
 st.page_link("pages/3_News_Discovery.py", label="뉴스(3일 이상) · 공시(7일) · 연간 실적 조회하기")
 st.page_link("pages/4_Theme_Discovery.py", label="테마별 분석")
-st.caption("이 화면은 같은 브라우저 세션에서 최근 조회한 원자료만 재사용합니다. 새로 조회하거나 세션이 종료되면 자료가 비어 있을 수 있습니다.")
+st.caption("이 화면은 같은 브라우저 세션에서 최근 조회한 원자료만 재사용합니다. 새로 조회하거나 세션이 종료되면 자료가 비어 있을 수 있습니다." if live_enabled else "외부 조회를 활성화하지 않으면 기존 세션 및 가치평가 파일도 읽지 않습니다.")
 
 c1, c2, c3, c4 = st.columns(4)
 c1.metric("기준일 일봉", f"{sum(r['price_date'] is not None for r in rows)}/{len(rows)}")

@@ -33,3 +33,17 @@ jobs:
         run: python -m src.production_smoke
       - name: Verify both markets in research preview UI
         run: python -m pytest tests/test_release_candidate_preview.py -q
+      - name: Install Chromium browser for deployment preview check
+        run: |
+          python -m pip install playwright
+          python -m playwright install --with-deps chromium
+      - name: Verify real desktop and mobile browser rendering
+        run: python scripts/research_preview_browser_smoke.py
+      - name: Preserve browser check evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: research-preview-browser-${{ github.run_id }}-${{ github.run_attempt }}
+          path: browser-verification/
+          if-no-files-found: ignore
+          retention-days: 14

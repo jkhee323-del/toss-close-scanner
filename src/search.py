@@ -123,6 +123,45 @@ def _clean_kr_names(frame, market="저장 데이터"):
     return x.loc[good].drop_duplicates("Code").reset_index(drop=True)
 
 
+def _cached_krx_names():
+    """Read public FDR cache directly; avoid its separate KRX date endpoint.
+
+    Only extract name/code/market, never store downloaded price fields.
+    Look back at most seven calendar days; fail closed on malformed listings.
+    """
+    from datetime import datetime, timedelta
+    from io import BytesIO
+    from zoneinfo import ZoneInfo
+    import requests
+
+    today = datetime.now(ZoneInfo("Asia/Seoul")).date()
+    for offset in range(7):
+        day = (today - timedelta(days=offset)).isoformat()
+        url = ("https://raw.githubusercontent.com/FinanceData/fdr_krx_data_cache/"
+               "refs/heads/master/data/listing/krx/" + day + ".csv")
+        try:
+            with requests.get(url, timeout=(3, 6), stream=True) as response:
+                if response.status_code == 404:
+                    continue
+                response.raise_for_status()
+                chunks = bytearray()
+                for chunk in response.iter_content(chunk_size=65536):
+                    chunks.extend(chunk)
+                    if len(chunks) > 2_000_000:
+                        raise ValueError("Listing too large")
+            raw = pd.read_csv(BytesIO(chunks), dtype={"Code": str},
+                              usecols=["Code", "Name", "Market"])
+            raw = raw.rename(columns={"Market": "market"})
+            raw = raw.loc[raw.market.isin(["KOSPI", "KOSDAQ", "KOSPI GLOBAL", "KOSDAQ GLOBAL"])]
+            clean = _clean_kr_names(raw)
+            if len(clean) >= 1000:
+                return clean
+        except (requests.RequestException, ValueError, OSError, pd.errors.ParserError):
+            # Stop on transport denial/failure instead of repeatedly hitting a blocked host.
+            break
+    return _clean_kr_names(None)
+
+
 def load_kr_listing(data_dir: str | Path = "data", online: bool = True) -> pd.DataFrame:
     """Keep last-known names; use supported listing endpoints independently."""
     d = Path(data_dir)
@@ -165,6 +204,10 @@ def load_kr_listing(data_dir: str | Path = "data", online: bool = True) -> pd.Da
                     fresh.append(_clean_kr_names(raw, "한국"))
                 except Exception:
                     pass
+        known = {p.stem for p in (d / "history").glob("*.csv")}
+        covered = set().union(*(set(x["Code"]) for x in fresh)) if fresh else set()
+        if len(covered) < 1000 or (known - covered):
+            fresh.append(_cached_krx_names())
         if any(not frame.empty for frame in fresh):
             # Merge valid old names; an incomplete online response must not destroy cache.
             merged = pd.concat(fresh + frames, ignore_index=True).drop_duplicates("Code", keep="first")

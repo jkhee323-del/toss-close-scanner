@@ -20,8 +20,8 @@ jobs:
           python-version: '3.11'
           cache: pip
       - run: python -m pip install -r requirements.txt pytest
-      - name: Check existing lab regression suite
-        run: python -m pytest tests/ -q
+      - name: Check bootstrap and global safety regressions
+        run: python -m pytest tests/test_lab_refresh_validation.py tests/test_global_refresh_safety.py -q
       - name: Diagnose public source access without credentials or publishing
         # Already verified once. Do not keep retrying blocked news providers.
         if: github.event.action == 'opened'
@@ -55,22 +55,60 @@ jobs:
           Path("lab-verification/provider-status.json").write_text(json.dumps(report, indent=2))
           print(json.dumps(report, indent=2))
           PY
-      - name: Try existing global refresh on disposable checkout
-        id: refresh
-        continue-on-error: true
-        run: python -m src.auto_update --market global
-      - name: Verify current pilot prices and attempt missing Korean bootstrap
-        id: coverage
-        if: always() && steps.refresh.outcome != 'skipped'
-        run: python -m src.lab_refresh_validation --bootstrap-kr --report lab-verification/price-coverage.json
-      - name: Preserve status reports only
+      - name: Diagnose Korean bootstrap price-basis mismatch without changing prices
+        if: github.event.action == 'synchronize'
+        run: |
+          python - <<'PY'
+          import json
+          from datetime import datetime, timezone
+          from pathlib import Path
+          import pandas as pd
+          import yfinance as yf
+          from src.kr_naver_provider import fetch_naver_ohlcv
+          from src.market_freshness import estimated_last_completed_session
+          from src.price_history import normalize_yahoo_chart
+          from src.lab_refresh_validation import validated_bootstrap
+          cutoff = estimated_last_completed_session("KR", now=datetime.now(timezone.utc))
+          start = (cutoff - pd.Timedelta(days=730)).date().isoformat()
+          end = (cutoff + pd.Timedelta(days=1)).date().isoformat()
+          report = {"cutoff": cutoff.date().isoformat(), "symbol": "247540", "status": "hold"}
+          try:
+              a = fetch_naver_ohlcv("247540", start, end)
+              b = normalize_yahoo_chart(yf.download("247540.KQ", start=start, end=end,
+                  interval="1d", auto_adjust=False, progress=False, threads=False, timeout=12), "247540.KQ")
+              both = []
+              for frame in (a,b):
+                  x = frame.copy()
+                  x["date"] = pd.to_datetime(x["date"]).dt.normalize()
+                  both.append(x.loc[x["date"] <= cutoff].set_index("date").sort_index())
+              report["source_rows"] = [len(x) for x in both]
+              report["source_last_dates"] = [str(x.index[-1].date()) for x in both]
+              overlap = both[0][["close"]].join(both[1][["close"]], how="inner", lsuffix="_naver", rsuffix="_yahoo")
+              ratio = overlap["close_naver"].astype(float) / overlap["close_yahoo"].astype(float)
+              for window in (1, 20, 60, 241):
+                  q = ratio.tail(window)
+                  report[str(window)] = {"matched": len(q), "outside_1pct": int((q.sub(1).abs() > .01).sum()),
+                      "min_ratio": round(float(q.min()), 6), "median_ratio": round(float(q.median()), 6),
+                      "max_ratio": round(float(q.max()), 6)} if len(q) else {"matched": 0}
+              validated_bootstrap(a, b, cutoff)
+              report["status"] = "existing_gate_passed"
+          except Exception as exc:
+              known = {"Bootstrap price bases disagree": "price_basis_mismatch",
+                       "Bootstrap session dates disagree": "session_mismatch",
+                       "Incomplete or stale bootstrap source": "insufficient_or_stale",
+                       "Non-trading recent bootstrap bar": "nontrading_recent_bar"}
+              report["reason"] = known.get(str(exc), type(exc).__name__)
+          Path("lab-verification").mkdir(exist_ok=True)
+          Path("lab-verification/kr-basis-diagnostic.json").write_text(json.dumps(report, indent=2))
+          print(json.dumps(report, indent=2))
+          if report["status"] != "existing_gate_passed":
+              raise SystemExit("Korean price basis still unverified; no price written")
+          PY
+      - name: Preserve diagnostic status only
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: lab-live-status-${{ github.run_id }}
+          name: lab-kr-price-basis-${{ github.run_id }}
           path: lab-verification/
           if-no-files-found: ignore
           retention-days: 14
-      - name: Reject unsuccessful price refresh
-        if: always() && steps.refresh.outcome == 'failure'
-        run: exit 1

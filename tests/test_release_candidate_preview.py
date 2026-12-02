@@ -40,3 +40,30 @@ def test_research_preview_runs_both_markets(page):
         if page.endswith("5_Investment_Board.py"):
             values = [str(m.value) for m in app.metric]
             assert values[1:] == ["0", "0", "0"]
+
+
+@pytest.mark.parametrize("page", ["pages/3_News_Discovery.py", "pages/5_Investment_Board.py"])
+def test_disabled_preview_cannot_reuse_external_results_or_read_valuation(page, monkeypatch):
+    from datetime import date, timedelta
+    from time import time
+    from zoneinfo import ZoneInfo
+    from datetime import datetime
+    import src.valuation_research as valuation
+
+    def forbidden(*args, **kwargs):
+        pytest.fail("Disabled preview attempted to read a valuation file")
+    monkeypatch.setattr(valuation, "load_reviewed_inputs", forbidden)
+    monkeypatch.setenv("REVIEWED_VALUATION_PATH", "/not-an-approved-input.json")
+    monkeypatch.setenv("ENABLE_RESEARCH_LIVE_PROVIDERS", "0")
+    app = AppTest.from_file(str(ROOT / "app.py"), default_timeout=120)
+    # Deliberately invalid old payloads would fail if consumed.
+    cutoff = datetime.now(ZoneInfo("Asia/Seoul")).date() - timedelta(days=1)
+    app.session_state["financial_result"] = ("KR", cutoff, object(), time())
+    app.session_state["disclosure_result"] = ("KR", 7, object(), time())
+    app.session_state["issuer_result"] = ("KR", 3, object(), time())
+    app.session_state["news_discovery_result"] = ("KR", 3, object(), time())
+    app.switch_page(page).run()
+    assert not app.exception, [x.message for x in app.exception]
+    assert not app.error
+    if page.endswith("5_Investment_Board.py"):
+        assert [str(m.value) for m in app.metric][1:] == ["0", "0", "0"]

@@ -4,6 +4,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 import re
+import math
 import time
 import threading
 from email.utils import parsedate_to_datetime
@@ -120,28 +121,35 @@ def parse_articles(payload: dict, aliases: tuple[str, ...], now: datetime, days:
     return unique
 
 
+class ProviderBlocked(requests.RequestException):
+    """Provider refused access or is in its cooldown window."""
+
+
 def _request_gdelt(params):
     """Single-process request spacing and circuit break; no retry on HTTP 429."""
     global _GDELT_NEXT, _GDELT_BLOCKED
     with _GDELT_LOCK:
         if time.monotonic() < _GDELT_BLOCKED:
-            raise requests.RequestException("GDELT cooldown active")
+            raise ProviderBlocked("cooldown")
         delay = _GDELT_NEXT - time.monotonic()
         if delay > 0:
             time.sleep(delay)
         try:
             response = requests.get(ENDPOINT, params=params, timeout=(5, 15))
-            if getattr(response, "status_code", None) == 429:
+            if getattr(response, "status_code", None) in (403, 429):
                 retry = response.headers.get("Retry-After", "")
                 seconds = 1800.0
                 try:
-                    seconds = max(seconds, float(retry))
+                    wait = float(retry)
+                    if math.isfinite(wait):
+                        seconds = max(seconds, wait)
                 except (ValueError, TypeError):
                     try:
                         seconds = max(seconds, (parsedate_to_datetime(retry) - datetime.now(timezone.utc)).total_seconds())
                     except (ValueError, TypeError, OverflowError):
                         pass
                 _GDELT_BLOCKED = time.monotonic() + seconds
+                raise ProviderBlocked("rate_limited" if response.status_code == 429 else "access_denied")
             response.raise_for_status()
             return response
         finally:
@@ -161,8 +169,14 @@ def fetch_market(market: str, days: int = 3) -> dict:
             })
             rows = parse_articles(response.json(), aliases, datetime.now(timezone.utc), days)
             output[symbol] = {"name": name, "status": "ok" if rows else "empty", "articles": rows}
-        except (requests.RequestException, ValueError, TypeError):
-            output[symbol] = {"name": name, "status": "unavailable", "articles": []}
+        except ProviderBlocked as exc:
+            output[symbol] = {"name": name, "status": "unavailable", "articles": [], "reason": str(exc)}
+        except requests.Timeout:
+            output[symbol] = {"name": name, "status": "unavailable", "articles": [], "reason": "timeout"}
+        except requests.RequestException:
+            output[symbol] = {"name": name, "status": "unavailable", "articles": [], "reason": "transport_error"}
+        except (ValueError, TypeError):
+            output[symbol] = {"name": name, "status": "unavailable", "articles": [], "reason": "invalid_response"}
     return output
 
 

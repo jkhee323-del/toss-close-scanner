@@ -83,7 +83,7 @@ def load_recommendations(period, market):
 
 @st.cache_data(ttl=21600, show_spinner=False)
 def load_company_names():
-    listing = load_kr_listing("data", online=False)
+    listing = load_kr_listing("data", online=True)
 
     if listing is None or listing.empty:
         return {}

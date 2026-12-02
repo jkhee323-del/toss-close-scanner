@@ -20,6 +20,8 @@ def test_gdelt_429_stops_remaining_requests(monkeypatch):
     result = news.fetch_market("KR")
     assert get.call_count == 1
     assert all(x["status"] == "unavailable" for x in result.values())
+    assert result["005930"]["reason"] == "rate_limited"
+    assert result["000660"]["reason"] == "cooldown"
     news.fetch_market("US")
     assert get.call_count == 1
     assert news._GDELT_BLOCKED > news.time.monotonic() + 3500
@@ -72,3 +74,16 @@ def test_dart_429_stops_remaining_requests(monkeypatch):
     result = filings.fetch_disclosures("KR")
     assert get.call_count == 1
     assert all(x["status"] == "rate_limited" for x in result.values())
+
+
+def test_gdelt_403_stops_remaining_requests(monkeypatch):
+    monkeypatch.setattr(news, "_GDELT_NEXT", 0.0)
+    monkeypatch.setattr(news, "_GDELT_BLOCKED", 0.0)
+    response = Mock(status_code=403, headers={})
+    get = Mock(return_value=response)
+    monkeypatch.setattr(news.requests, "get", get)
+    result = news.fetch_market("US")
+    assert get.call_count == 1
+    assert result["NVDA"]["reason"] == "access_denied"
+    assert result["MSFT"]["reason"] == "cooldown"
+    assert news.discovery_rows(result) == []

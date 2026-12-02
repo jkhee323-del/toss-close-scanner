@@ -1,0 +1,51 @@
+name: Investment research snapshots (lab)
+on:
+  workflow_dispatch:
+  push:
+    branches: [accuracy-lab]
+    paths:
+      - 'data/history/**'
+      - 'data/global_history/**'
+      - 'src/research_archive.py'
+      - 'src/investment_board.py'
+      - 'src/theme_discovery.py'
+      - '.github/workflows/investment-research-snapshots.yml'
+permissions:
+  contents: read
+concurrency:
+  group: investment-research-snapshot-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  capture:
+    if: github.ref == 'refs/heads/accuracy-lab'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+          cache: pip
+      - run: python -m pip install -r requirements.txt
+      - name: Capture offline price evidence
+        run: |
+          python -m src.research_archive capture --market KR --directory research-snapshots
+          python -m src.research_archive capture --market US --directory research-snapshots
+      - name: Report coverage without making recommendations
+        run: |
+          python - <<'PY'
+          import json
+          from pathlib import Path
+          for path in sorted(Path("research-snapshots").glob("*.json")):
+              snapshot = json.loads(path.read_text(encoding="utf-8"))
+              count = sum(row["price_date"] == snapshot["price_date"] for row in snapshot["rows"])
+              print(snapshot["market"], snapshot["price_date"], f"{count}/{len(snapshot['rows'])} current price observations")
+          PY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: research-snapshots-${{ github.run_id }}-${{ github.run_attempt }}
+          path: research-snapshots/*.json
+          if-no-files-found: error
+          retention-days: 90

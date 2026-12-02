@@ -1,0 +1,74 @@
+name: One-time live investment diagnostics (lab)
+on:
+  pull_request:
+    branches: [accuracy-lab]
+    types: [opened]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  diagnose:
+    if: github.head_ref == 'live-verification-20261202' || github.ref == 'refs/heads/live-verification-20261202'
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+          cache: pip
+      - run: python -m pip install -r requirements.txt pytest
+      - name: Check existing lab regression suite
+        run: python -m pytest tests/ -q
+      - name: Diagnose public source access without credentials or publishing
+        run: |
+          python - <<'PY'
+          from datetime import datetime, timezone
+          import json, os
+          from pathlib import Path
+          from src.news_discovery import fetch_market
+          from src.disclosure_discovery import fetch_disclosures
+          from src.issuer_releases import fetch_releases
+          from src.fundamental_discovery import fetch_fundamentals
+          for key in ("SEC_USER_AGENT", "OPENDART_API_KEY"):
+              os.environ.pop(key, None)
+          report = {}
+          jobs = [
+              ("gdelt_kr", lambda: fetch_market("KR", 3), "articles"),
+              ("dart_kr", lambda: fetch_disclosures("KR", 7), "filings"),
+              ("issuer_kr", lambda: fetch_releases("KR", 7), "releases"),
+              ("issuer_us", lambda: fetch_releases("US", 7), "releases"),
+              ("sec_without_contact", lambda: fetch_disclosures("US", 7), "filings"),
+              ("kr_fundamentals_without_key", lambda: fetch_fundamentals("KR", datetime.now(timezone.utc).date()), None),
+          ]
+          for name, call, key in jobs:
+              try:
+                  report[name] = {symbol: {"status": item["status"], "count": len(item.get(key, [])) if key else None,
+                      "reason": item.get("reason")} for symbol, item in call().items()}
+              except Exception as exc:
+                  report[name] = {"error_type": type(exc).__name__}
+          Path("lab-verification").mkdir(exist_ok=True)
+          Path("lab-verification/provider-status.json").write_text(json.dumps(report, indent=2))
+          print(json.dumps(report, indent=2))
+          PY
+      - name: Try existing global refresh on disposable checkout
+        id: refresh
+        continue-on-error: true
+        run: python -m src.auto_update --market global
+      - name: Verify current pilot prices and attempt missing Korean bootstrap
+        id: coverage
+        if: always() && steps.refresh.outcome != 'skipped'
+        run: python -m src.lab_refresh_validation --bootstrap-kr --report lab-verification/price-coverage.json
+      - name: Preserve status reports only
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: lab-live-status-${{ github.run_id }}
+          path: lab-verification/
+          if-no-files-found: ignore
+          retention-days: 14
+      - name: Reject unsuccessful price refresh
+        if: always() && steps.refresh.outcome == 'failure'
+        run: exit 1

@@ -17,6 +17,10 @@ from .market_freshness import estimated_last_completed_session
 from .theme_discovery import BASKETS
 
 
+class BootstrapFailure(ValueError):
+    """Sanitized diagnostic stage; never publish raw provider response or secrets."""
+
+
 def validated_bootstrap(primary, reference, cutoff):
     """Require two matching sources and a clean recent history for a missing KR file."""
     cutoff = pd.Timestamp(cutoff).normalize()
@@ -54,11 +58,31 @@ def bootstrap_kr(root, now):
     cutoff = estimated_last_completed_session("KR", now=now)
     start = (cutoff - pd.Timedelta(days=730)).date().isoformat()
     end = (cutoff + pd.Timedelta(days=1)).date().isoformat()
-    naver = fetch_naver_ohlcv("247540", start, end)
-    raw = yf.download("247540.KQ", start=start, end=end, interval="1d",
-                      auto_adjust=False, progress=False, threads=False, timeout=12)
-    yahoo = normalize_yahoo_chart(raw, "247540.KQ")
-    result = validated_bootstrap(naver, yahoo, cutoff)
+    try:
+        naver = fetch_naver_ohlcv("247540", start, end)
+    except Exception as exc:
+        raise BootstrapFailure("naver_fetch_or_schema") from exc
+    try:
+        raw = yf.download("247540.KQ", start=start, end=end, interval="1d",
+                          auto_adjust=False, progress=False, threads=False, timeout=12)
+    except Exception as exc:
+        raise BootstrapFailure("yahoo_fetch") from exc
+    try:
+        yahoo = normalize_yahoo_chart(raw, "247540.KQ")
+    except (ValueError, KeyError, TypeError) as exc:
+        raise BootstrapFailure("yahoo_history_invalid") from exc
+    try:
+        result = validated_bootstrap(naver, yahoo, cutoff)
+    except ValueError as exc:
+        reason = str(exc)
+        # Only known validation categories, never raw provider details.
+        categories = {
+            "Incomplete or stale bootstrap source": "insufficient_or_stale",
+            "Non-trading recent bootstrap bar": "nontrading_recent_bar",
+            "Bootstrap session dates disagree": "session_mismatch",
+            "Bootstrap price bases disagree": "price_basis_mismatch",
+        }
+        raise BootstrapFailure(categories.get(reason, "source_quality_invalid")) from exc
     path.parent.mkdir(parents=True, exist_ok=True)
     # Exclusive create; existing cache files are not replaced.
     with path.open("x", encoding="utf-8", newline="") as output:
@@ -112,6 +136,8 @@ def main():
     if args.bootstrap_kr:
         try:
             bootstrap = bootstrap_kr("data", instant)
+        except BootstrapFailure as exc:
+            bootstrap = "failed:" + str(exc)
         except Exception as exc:
             bootstrap = "failed:" + type(exc).__name__
     report = audit_pilot("data", now=instant)

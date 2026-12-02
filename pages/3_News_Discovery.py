@@ -145,7 +145,11 @@ results = saved[2]
 rows = discovery_rows(results)
 for symbol, item in results.items():
     if item["status"] != "ok":
-        st.warning(f"{item['name']} ({symbol}): " + ("공급원 조회 실패" if item["status"] == "unavailable" else "조건에 맞는 뉴스 없음"))
+        labels = {"rate_limited": "공급원 요청 제한(429)", "access_denied": "공급원 접근 거부(403)",
+                  "cooldown": "공급원 요청 제한 이후 대기 중", "timeout": "공급원 응답 시간 초과",
+                  "transport_error": "공급원 연결 오류", "invalid_response": "공급원 응답 형식 오류"}
+        detail = labels.get(item.get("reason"), "공급원 조회 실패") if item["status"] == "unavailable" else "조건에 맞는 뉴스 없음"
+        st.warning(f"{item['name']} ({symbol}): {detail}")
 if not rows:
     st.warning("검토할 뉴스가 없습니다. 임의 종목을 생성하지 않습니다.")
     st.stop()

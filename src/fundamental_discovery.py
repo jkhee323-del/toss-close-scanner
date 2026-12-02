@@ -9,6 +9,7 @@ import os
 import requests
 
 from .disclosure_discovery import SEC_CODES, NAMES
+from .korean_fundamentals import fetch_korean_fundamentals
 
 TAGS = {
     "revenue": ("RevenueFromContractWithCustomerExcludingAssessedTax", "Revenues", "SalesRevenueNet"),
@@ -84,7 +85,7 @@ def fetch_fundamentals(market, cutoff):
     if market not in {"KR", "US"}:
         raise ValueError("Unsupported market")
     if market == "KR":
-        return {s: {"name": NAMES[s], "status": "not_configured", "data": None} for s in ("005930", "000660", "005380")}
+        return fetch_korean_fundamentals(cutoff)
     agent = os.getenv("SEC_USER_AGENT", "").strip()
     output, blocked = {}, False
     for symbol, cik in SEC_CODES.items():

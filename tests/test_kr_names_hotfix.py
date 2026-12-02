@@ -2,8 +2,15 @@ import sys
 from types import SimpleNamespace
 
 import pandas as pd
+import pytest
+from src import search
 
 from src.search import load_kr_listing, search_kr
+
+
+@pytest.fixture(autouse=True)
+def no_live_cache(monkeypatch):
+    monkeypatch.setattr(search, "_cached_krx_names", lambda: search._clean_kr_names(None))
 
 
 def test_partial_market_failure_preserves_names(tmp_path, monkeypatch):
@@ -44,3 +51,15 @@ def test_all_providers_fail_without_overwriting_cache(tmp_path, monkeypatch):
     before = path.read_bytes()
     assert load_kr_listing(tmp_path).iloc[0].Name == "롯데관광개발"
     assert path.read_bytes() == before
+
+
+def test_public_cache_used_when_listing_unavailable(tmp_path, monkeypatch):
+    def unavailable(market):
+        raise RuntimeError("unavailable")
+    monkeypatch.setitem(sys.modules, "FinanceDataReader", SimpleNamespace(StockListing=unavailable))
+    monkeypatch.setattr(search, "_cached_krx_names", lambda: pd.DataFrame({
+        "Code": ["032350", "005930"], "Name": ["롯데관광개발", "삼성전자"], "market": ["KOSPI", "KOSPI"]}))
+    result = load_kr_listing(tmp_path)
+    assert dict(zip(result.Code, result.Name))["032350"] == "롯데관광개발"
+    assert dict(zip(load_kr_listing(tmp_path, online=False).Code,
+                    load_kr_listing(tmp_path, online=False).Name))["005930"] == "삼성전자"

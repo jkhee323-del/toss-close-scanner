@@ -47,3 +47,15 @@ jobs:
           path: browser-verification/
           if-no-files-found: ignore
           retention-days: 14
+      - name: Verify actual refreshed global bundle in disposable checkout
+        run: |
+          python -m src.auto_update --market global
+          python -m src.production_smoke
+          python - <<'PY'
+          from src.theme_discovery import scan_baskets
+          result = scan_baskets("US")
+          coverage = [(row["theme"], row["covered"], row["total"]) for row in result["themes"]]
+          print("US pilot coverage:", coverage, "as of", result["expected_date"])
+          if any(row["status"] != "comparable" for row in result["themes"]):
+              raise SystemExit("US pilot basket coverage not ready")
+          PY

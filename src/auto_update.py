@@ -9,7 +9,6 @@ from __future__ import annotations
 import argparse
 import math
 import time
-from concurrent.futures import ThreadPoolExecutor, as_completed
 from datetime import datetime, timedelta
 from pathlib import Path
 
@@ -260,17 +259,17 @@ def update_global() -> None:
         return ticker, df, candidates
 
     failures = 0
-    with ThreadPoolExecutor(max_workers=5) as ex:
-        futures = {ex.submit(one, item): item for item in GLOBAL_SCAN_UNIVERSE}
-        for fut in as_completed(futures):
-            item = futures[fut]
-            try:
-                ticker, frame, candidates = fut.result()
-                histories[ticker] = frame
-                rows.extend(candidates)
-            except Exception as exc:  # noqa: BLE001
-                failures += 1
-                print(f"[WARN] {item[0]}: {exc}")
+    # yfinance uses a shared SQLite cookie/timezone cache. Parallel calls on a
+    # cold runner produced database-is-locked failures for NVDA and AMZN.
+    # Fetch serially; do not retry empty or access-denied responses.
+    for item in GLOBAL_SCAN_UNIVERSE:
+        try:
+            ticker, frame, candidates = one(item)
+            histories[ticker] = frame
+            rows.extend(candidates)
+        except Exception as exc:  # noqa: BLE001
+            failures += 1
+            print(f"[WARN] {item[0]}: {exc}")
 
     expected = len(GLOBAL_SCAN_UNIVERSE)
     succeeded = expected - failures

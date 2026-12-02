@@ -3,6 +3,7 @@ from datetime import datetime, timedelta
 from pathlib import Path
 from zoneinfo import ZoneInfo
 from time import time
+import os
 
 import streamlit as st
 
@@ -15,6 +16,9 @@ from src.news_discovery import WATCHLIST, discovery_rows, fetch_market
 
 st.set_page_config(page_title="기업 종합 분석", page_icon="📰", layout="wide")
 st.title("기업 종합 분석 · 투자 발굴")
+live_enabled = os.getenv("ENABLE_RESEARCH_LIVE_PROVIDERS", "").strip() == "1"
+if not live_enabled:
+    st.info("배포 후보 미리보기: 외부 뉴스·공시·재무 조회는 연결과 이용 조건 검증 전 비활성화됩니다. 저장 주가 분석은 이용할 수 있습니다.")
 st.page_link("pages/5_Investment_Board.py", label="투자 종목 발굴 통합 화면")
 st.caption("실험용 · 국내/미국 각 3종목 · 증권사 인증 불필요")
 st.info("뉴스 제목의 단서를 분류하는 연구 화면입니다. 뉴스 관심 순위는 매수 추천이나 상승 확률이 아닙니다. 기사 본문과 공식 공시를 확인하세요.")
@@ -58,7 +62,7 @@ st.caption("연간 공시의 동일 계정·통화·연속 회계기간 비교. 
 if market == "KR":
     st.caption("국내: 연결 사업보고서 기준 · 인증키 미설정 시 조회하지 않음. 과거 시점 재구성에는 사용하지 않습니다.")
 cutoff = datetime.now(ZoneInfo("Asia/Seoul" if market == "KR" else "America/New_York")).date() - timedelta(days=1)
-if st.button("연간 실적 조회"):
+if st.button("연간 실적 조회", disabled=not live_enabled):
     with st.spinner("공식 재무 데이터 조회 중"):
         st.session_state["financial_result"] = (market, cutoff, lookup_financials(market, cutoff), time())
 saved_fin = st.session_state.get("financial_result")
@@ -89,7 +93,7 @@ else:
 st.divider()
 st.subheader("공식 공시")
 st.caption("DART/SEC 공시 제목과 원문 링크입니다. DART는 최근 5영업일 범위의 RSS만 제공합니다. 공시 자체를 호재 또는 악재로 판정하지 않습니다.")
-if st.button("공시 조회", type="primary"):
+if st.button("공시 조회", type="primary", disabled=not live_enabled):
     with st.spinner("공식 공시 조회 중"):
         st.session_state["disclosure_result"] = (market, days, lookup_disclosures(market, days), time())
 disclosures = st.session_state.get("disclosure_result")
@@ -114,7 +118,7 @@ def lookup_releases(market, days):
 
 st.subheader("기업 공식 발표")
 st.caption("삼성전자 및 엔비디아 공식 RSS · 회사의 자체 발표이며 독립적인 언론 보도나 확정 호재가 아닙니다.")
-if st.button("기업 발표 조회"):
+if st.button("기업 발표 조회", disabled=not live_enabled):
     with st.spinner("공식 RSS 조회 중"):
         st.session_state["issuer_result"] = (market, days, lookup_releases(market, days), time())
 issuer = st.session_state.get("issuer_result")
@@ -133,7 +137,7 @@ else:
     st.caption("기업 발표 조회 버튼으로 확인하세요.")
 st.divider()
 st.subheader("기업 뉴스")
-if st.button("뉴스 조회"):
+if st.button("뉴스 조회", disabled=not live_enabled):
     with st.spinner("기업별 뉴스 검색 중"):
         st.session_state["news_discovery_result"] = (market, days, lookup(market, days), time())
 saved = st.session_state.get("news_discovery_result")

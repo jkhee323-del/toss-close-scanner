@@ -87,3 +87,26 @@ def test_new_research_pages_registered_and_available_offline(entrypoint):
     # Offline evidence must not silently become news or financial growth.
     values = [metric.value for metric in app.metric]
     assert values[1:] == ["0", "0", "0"]
+
+
+def test_explicit_company_name_refresh_preserves_offline_default(monkeypatch):
+    import src.search as search
+    original = search.load_kr_listing
+    calls = []
+    fake = pd.DataFrame({"Code": ["005930", "032350"],
+                         "Name": ["삼성전자", "롯데관광개발"], "market": ["KOSPI", "KOSPI"]})
+    def listing(data_dir="data", online=True):
+        calls.append(online)
+        return fake if online or True in calls else original(data_dir, online=False)
+    monkeypatch.setattr(search, "load_kr_listing", listing)
+    app = AppTest.from_file(str(ROOT / "main.py"), default_timeout=120).run()
+    assert_healthy(app)
+    assert calls and not any(calls)
+    refresh = next(b for b in app.button if b.label == "기업명 목록 새로고침")
+    refresh.click().run()
+    assert_healthy(app)
+    assert calls.count(True) == 1
+    assert any("기업명 목록 2개 확인" in item.value for item in app.caption)
+    app.run()
+    assert_healthy(app)
+    assert calls.count(True) == 1

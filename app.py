@@ -612,6 +612,9 @@ if market == "kr":
     sig, cand_count = pick_signals(window, day, top_n, min_value_100m * 100_000_000)
     day_date = meta["dates"].get(day, latest_date)
     if not sig.empty:
+        missing_names = ~sig["symbol"].isin(names)
+        if missing_names.any():
+            st.warning(f"종목명 조회 자료가 부족해 추천 종목 {int(missing_names.sum())}개의 이름을 코드로 표시합니다. 주가 데이터와는 별개입니다.")
         sig["name"] = sig["symbol"].map(names).fillna(sig["symbol"])
     past = day > 0
     for r in sig.itertuples(index=False):

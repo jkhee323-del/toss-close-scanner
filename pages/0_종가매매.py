@@ -134,7 +134,7 @@ def make_link(**over) -> str:
 # ── 데이터 로딩 (캐시) ──────────────────────────────────────────────────────
 @st.cache_data(show_spinner=False, ttl=6 * 3600)
 def get_listing():
-    return load_kr_listing("data", online=True)
+    return load_kr_listing("data", online=False)
 
 
 @st.cache_data(show_spinner=False)
@@ -506,6 +506,13 @@ with st.sidebar:
     if st.button("🔔 오늘 신호 다시 분석", type="primary", use_container_width=True):
         st.cache_data.clear()
         st.rerun()
+    if st.button("기업명 목록 새로고침", use_container_width=True):
+        with st.spinner("국내 기업명 목록을 갱신합니다..."):
+            updated_names = load_kr_listing("data", online=True)
+        st.cache_data.clear()
+        st.session_state["kr_names_refresh_count"] = len(updated_names)
+    if "kr_names_refresh_count" in st.session_state:
+        st.caption(f"기업명 목록 {st.session_state['kr_names_refresh_count']:,}개 확인")
     st.caption("표시 종목 수와 거래대금 필터는 한국 신호표에 적용됩니다.")
     st.markdown("---")
     st.caption("※ 모델 점수는 검증된 실제 상승확률이 아닙니다.")

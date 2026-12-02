@@ -87,3 +87,27 @@ def test_daytime_refresh_excludes_unfinished_us_bar():
     assert out["date"].max() == last - pd.offsets.BDay(1)
     closed = updater.completed_global_history(frame, "TEST", "미국", now=now + pd.Timedelta(hours=7))
     assert closed["date"].max() == last
+
+
+def test_global_fetch_serializes_shared_provider_cache(tmp_path, monkeypatch):
+    import threading
+    calls = []
+    monkeypatch.setattr(updater, "GLOBAL_HISTORY", tmp_path / "history")
+    monkeypatch.setattr(updater, "GLOBAL_CACHE", tmp_path / "candidates.csv")
+    monkeypatch.setattr(updater, "GLOBAL_SCAN_UNIVERSE", [("NVDA", "NVDA", "US"), ("AMZN", "AMZN", "US")])
+
+    def fetch(ticker):
+        assert threading.current_thread() is threading.main_thread()
+        calls.append(ticker)
+        return valid_frame()
+
+    monkeypatch.setattr(updater, "_fetch_global", fetch)
+    monkeypatch.setattr(updater, "completed_global_history", lambda frame, *args: frame)
+    monkeypatch.setattr(updater, "_global_rows", lambda ticker, name, country, frame: [
+        {"symbol": ticker, "day_offset": day, "candidate_score": 50, "trading_value": 100}
+        for day in range(4)
+    ])
+    updater.update_global()
+    assert calls == ["NVDA", "AMZN"]
+    assert (tmp_path / "history" / "NVDA.csv").is_file()
+    assert (tmp_path / "history" / "AMZN.csv").is_file()

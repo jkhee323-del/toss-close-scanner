@@ -5,10 +5,8 @@ ROOT = Path(__file__).resolve().parents[1]
 
 
 def test_no_public_rebuild_button_or_global_cache_writes():
-    for relative in ("app.py", "pages/0_종가매매.py"):
+    for relative in ("pages/0_종가매매.py",):
         file = ROOT / relative
-        if not file.exists():
-            continue  # production only uses app.py
         source = file.read_text(encoding="utf-8")
         assert "save_global_candidates" not in source
         assert "refresh_us" not in source

@@ -1,6 +1,11 @@
-﻿name: Update Korea market data
+name: Update Korea market data
 
 on:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/update-korea.yml'
+      - 'src/auto_update.py'
   schedule:
     # 16:35 KST, Monday-Friday (07:35 UTC)
     - cron: "35 7 * * 1-5"
@@ -15,6 +20,7 @@ concurrency:
 
 jobs:
   update:
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:
@@ -28,6 +34,8 @@ jobs:
       - run: pip install -r requirements.txt
       - name: Refresh KRX history
         run: python -m src.auto_update --market kr
+      - name: Validate refreshed KR and global scanner data before committing
+        run: python -m src.production_smoke
       - name: Commit refreshed data
         run: |
           git config user.name "github-actions[bot]"
@@ -37,14 +45,16 @@ jobs:
             echo "No new KRX trading data."
           else
             git commit -m "Auto-update Korea market data"
-            git push
+            git pull --rebase --autostash origin main
+            git push origin HEAD:main
           fi
-      - name: Sync global data to test site
+      - name: Sync Korean data to test site
         if: github.ref == 'refs/heads/main'
         run: |
+          updated_main=$(git rev-parse HEAD)
           git fetch origin accuracy-lab
           git switch -C accuracy-lab origin/accuracy-lab
-          git restore --source=origin/main --staged --worktree -- data/history
+          git restore --source="$updated_main" --staged --worktree -- data/history
           if ! git diff --cached --quiet; then
             git commit -m "Auto-sync global data to test site"
             git push origin HEAD:accuracy-lab

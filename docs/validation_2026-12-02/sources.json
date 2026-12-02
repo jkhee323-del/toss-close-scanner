@@ -1,0 +1,67 @@
+{
+  "checked_at": "2026-12-02T09:14:24.035099+00:00",
+  "configured": {
+    "KRX_ID": false,
+    "KRX_PW": false,
+    "KIS_APP_KEY": false,
+    "KIS_APP_SECRET": false,
+    "SEC_USER_AGENT": false,
+    "DART_API_KEY": false
+  },
+  "sources": {
+    "gdelt_KR": {
+      "005930": {
+        "status": "unavailable",
+        "count": 0
+      },
+      "000660": {
+        "status": "unavailable",
+        "count": 0
+      },
+      "005380": {
+        "status": "unavailable",
+        "count": 0
+      }
+    },
+    "dart_KR": {
+      "005930": {
+        "status": "ok",
+        "count": 76
+      },
+      "000660": {
+        "status": "unavailable",
+        "count": 0
+      },
+      "005380": {
+        "status": "ok",
+        "count": 6
+      }
+    },
+    "sec_US": {
+      "NVDA": {
+        "status": "not_configured",
+        "count": 0
+      },
+      "MSFT": {
+        "status": "not_configured",
+        "count": 0
+      },
+      "TSLA": {
+        "status": "not_configured",
+        "count": 0
+      }
+    },
+    "samsung_RSS": {
+      "005930": {
+        "status": "unavailable",
+        "count": 0
+      }
+    },
+    "nvidia_RSS": {
+      "NVDA": {
+        "status": "ok",
+        "count": 8
+      }
+    }
+  }
+}

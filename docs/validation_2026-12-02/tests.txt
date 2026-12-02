@@ -1,0 +1,148 @@
+........................................................................ [ 24%]
+........................................................................ [ 49%]
+........................................................................ [ 73%]
+........................................................................ [ 98%]
+....                                                                     [100%]
+=============================== warnings summary ===============================
+tests/test_cvd.py::test_divergence_uses_completed_adjacent_bars_only
+  src/cvd.py:85: DeprecationWarning: The 'generic' unit for NumPy timedelta is deprecated, and will raise an error in the future. This includes implicit conversion of bare integers (e.g. `+ 1`). Please use a specific unit instead.
+    interval = pd.Timedelta(minutes=bar_minutes)
+
+tests/test_data_integrity_audit.py::test_recovery_cannot_bypass_ambiguous_daily_history[same_session]
+  tests/test_data_integrity_audit.py:31: DeprecationWarning: The 'generic' unit for NumPy timedelta is deprecated, and will raise an error in the future. This includes implicit conversion of bare integers (e.g. `+ 1`). Please use a specific unit instead.
+    raw.loc[1, "date"] = raw.loc[0, "date"] + pd.Timedelta(hours=12)
+
+tests/test_data_integrity_audit.py::test_valid_market_cache
+tests/test_data_integrity_audit.py::test_reject_stale_subset
+tests/test_data_integrity_audit.py::test_audit_separates_recently_usable_from_blocked_history
+  src/data_integrity_audit.py:109: DeprecationWarning: The 'generic' unit for NumPy timedelta is deprecated, and will raise an error in the future. This includes implicit conversion of bare integers (e.g. `+ 1`). Please use a specific unit instead.
+    if latest > now + pd.Timedelta(days=1):
+
+tests/test_global_refresh_safety.py::test_global_valid_history
+tests/test_global_refresh_safety.py::test_global_invalid_history[stale]
+tests/test_global_refresh_safety.py::test_global_invalid_history[future]
+tests/test_global_refresh_safety.py::test_global_partial_outage_preserves_candidate_cache
+tests/test_global_refresh_safety.py::test_global_partial_outage_preserves_candidate_cache
+tests/test_global_refresh_safety.py::test_daytime_refresh_excludes_unfinished_us_bar
+tests/test_global_refresh_safety.py::test_daytime_refresh_excludes_unfinished_us_bar
+tests/test_global_refresh_safety.py::test_daytime_refresh_excludes_unfinished_us_bar
+tests/test_global_refresh_safety.py::test_daytime_refresh_excludes_unfinished_us_bar
+  src/auto_update.py:181: DeprecationWarning: The 'generic' unit for NumPy timedelta is deprecated, and will raise an error in the future. This includes implicit conversion of bare integers (e.g. `+ 1`). Please use a specific unit instead.
+    if latest > now + pd.Timedelta(days=1):
+
+tests/test_global_refresh_safety.py::test_global_valid_history
+tests/test_global_refresh_safety.py::test_global_invalid_history[stale]
+tests/test_global_refresh_safety.py::test_global_partial_outage_preserves_candidate_cache
+tests/test_global_refresh_safety.py::test_global_partial_outage_preserves_candidate_cache
+tests/test_global_refresh_safety.py::test_daytime_refresh_excludes_unfinished_us_bar
+tests/test_global_refresh_safety.py::test_daytime_refresh_excludes_unfinished_us_bar
+tests/test_global_refresh_safety.py::test_daytime_refresh_excludes_unfinished_us_bar
+tests/test_global_refresh_safety.py::test_daytime_refresh_excludes_unfinished_us_bar
+  src/auto_update.py:183: DeprecationWarning: The 'generic' unit for NumPy timedelta is deprecated, and will raise an error in the future. This includes implicit conversion of bare integers (e.g. `+ 1`). Please use a specific unit instead.
+    if now - latest > pd.Timedelta(days=7):
+
+tests/test_global_refresh_safety.py::test_global_invalid_history[stale]
+  tests/test_global_refresh_safety.py:36: DeprecationWarning: The 'generic' unit for NumPy timedelta is deprecated, and will raise an error in the future. This includes implicit conversion of bare integers (e.g. `+ 1`). Please use a specific unit instead.
+    df["date"] = df["date"] - pd.Timedelta(days=30)
+
+tests/test_global_refresh_safety.py::test_global_invalid_history[future]
+  tests/test_global_refresh_safety.py:40: DeprecationWarning: The 'generic' unit for NumPy timedelta is deprecated, and will raise an error in the future. This includes implicit conversion of bare integers (e.g. `+ 1`). Please use a specific unit instead.
+    df.loc[99, "date"] = pd.Timestamp.now() + pd.Timedelta(days=10)
+
+tests/test_global_refresh_safety.py::test_daytime_refresh_excludes_unfinished_us_bar
+  tests/test_global_refresh_safety.py:85: DeprecationWarning: The 'generic' unit for NumPy timedelta is deprecated, and will raise an error in the future. This includes implicit conversion of bare integers (e.g. `+ 1`). Please use a specific unit instead.
+    now = last.tz_localize("America/New_York") + pd.Timedelta(hours=12)
+
+tests/test_global_refresh_safety.py::test_daytime_refresh_excludes_unfinished_us_bar
+  tests/test_global_refresh_safety.py:88: DeprecationWarning: The 'generic' unit for NumPy timedelta is deprecated, and will raise an error in the future. This includes implicit conversion of bare integers (e.g. `+ 1`). Please use a specific unit instead.
+    closed = updater.completed_global_history(frame, "TEST", "미국", now=now + pd.Timedelta(hours=7))
+
+tests/test_investor_flow.py::test_published_flow_cutoff
+  src/investor_flow.py:30: DeprecationWarning: The 'generic' unit for NumPy timedelta is deprecated, and will raise an error in the future. This includes implicit conversion of bare integers (e.g. `+ 1`). Please use a specific unit instead.
+    cutoff -= pd.Timedelta(days=1)
+
+tests/test_investor_flow_import.py::test_bad_import_never_generates_pseudo_flows[infinite]
+  tests/test_investor_flow_import.py:47: FutureWarning: Setting an item of incompatible dtype is deprecated and will raise an error in a future version of pandas. Value 'inf' has dtype incompatible with int64, please explicitly cast to a compatible dtype first.
+    df.loc[0, "institution_net_krw"] = float("inf")
+
+tests/test_kr_refresh_safety.py::test_kr_cutoff_before_close
+  src/auto_update.py:55: DeprecationWarning: The 'generic' unit for NumPy timedelta is deprecated, and will raise an error in the future. This includes implicit conversion of bare integers (e.g. `+ 1`). Please use a specific unit instead.
+    cutoff -= pd.Timedelta(days=1)
+
+tests/test_kr_refresh_safety.py::test_kr_refresh_removes_incomplete_session
+tests/test_kr_refresh_safety.py::test_stale_empty_krx_provider_fails_refresh
+tests/test_kr_refresh_safety.py::test_recent_completed_friday_is_ok_on_weekend
+tests/test_kr_refresh_safety.py::test_krx_refresh_requires_broad_recent_coverage
+tests/test_kr_refresh_safety.py::test_no_krx_login_naver_can_append_verified_next_session
+tests/test_kr_refresh_safety.py::test_naver_bad_adjustment_basis_never_overwrites_existing_prices
+  src/auto_update.py:67: DeprecationWarning: The 'generic' unit for NumPy timedelta is deprecated, and will raise an error in the future. This includes implicit conversion of bare integers (e.g. `+ 1`). Please use a specific unit instead.
+    end = cutoff + pd.Timedelta(days=1)
+
+tests/test_kr_refresh_safety.py::test_kr_refresh_removes_incomplete_session
+tests/test_kr_refresh_safety.py::test_stale_empty_krx_provider_fails_refresh
+tests/test_kr_refresh_safety.py::test_recent_completed_friday_is_ok_on_weekend
+tests/test_kr_refresh_safety.py::test_krx_refresh_requires_broad_recent_coverage
+tests/test_kr_refresh_safety.py::test_krx_refresh_requires_broad_recent_coverage
+tests/test_kr_refresh_safety.py::test_krx_refresh_requires_broad_recent_coverage
+tests/test_kr_refresh_safety.py::test_no_krx_login_naver_can_append_verified_next_session
+tests/test_kr_refresh_safety.py::test_naver_bad_adjustment_basis_never_overwrites_existing_prices
+  src/auto_update.py:85: DeprecationWarning: The 'generic' unit for NumPy timedelta is deprecated, and will raise an error in the future. This includes implicit conversion of bare integers (e.g. `+ 1`). Please use a specific unit instead.
+    start_day = last - pd.Timedelta(days=21)
+
+tests/test_kr_refresh_watchdog.py::test_watchdog_detects_new_completed_session_without_writes
+tests/test_kr_refresh_watchdog.py::test_watchdog_detects_new_completed_session_without_writes
+tests/test_kr_refresh_watchdog.py::test_watchdog_no_refresh_when_prices_already_current
+tests/test_kr_refresh_watchdog.py::test_watchdog_no_refresh_when_prices_already_current
+tests/test_kr_refresh_watchdog.py::test_watchdog_rejects_different_adjusted_price_basis
+tests/test_kr_refresh_watchdog.py::test_watchdog_never_treats_future_session_as_completed
+tests/test_kr_refresh_watchdog.py::test_watchdog_never_treats_future_session_as_completed
+  src/kr_refresh_watchdog.py:32: DeprecationWarning: The 'generic' unit for NumPy timedelta is deprecated, and will raise an error in the future. This includes implicit conversion of bare integers (e.g. `+ 1`). Please use a specific unit instead.
+    start = (last - pd.Timedelta(days=28)).date().isoformat()
+
+tests/test_kr_refresh_watchdog.py::test_watchdog_detects_new_completed_session_without_writes
+tests/test_kr_refresh_watchdog.py::test_watchdog_detects_new_completed_session_without_writes
+tests/test_kr_refresh_watchdog.py::test_watchdog_no_refresh_when_prices_already_current
+tests/test_kr_refresh_watchdog.py::test_watchdog_no_refresh_when_prices_already_current
+tests/test_kr_refresh_watchdog.py::test_watchdog_rejects_different_adjusted_price_basis
+tests/test_kr_refresh_watchdog.py::test_watchdog_never_treats_future_session_as_completed
+tests/test_kr_refresh_watchdog.py::test_watchdog_never_treats_future_session_as_completed
+  src/kr_refresh_watchdog.py:33: DeprecationWarning: The 'generic' unit for NumPy timedelta is deprecated, and will raise an error in the future. This includes implicit conversion of bare integers (e.g. `+ 1`). Please use a specific unit instead.
+    end = (as_of + pd.Timedelta(days=1)).date().isoformat()
+
+tests/test_kr_vendor_reconciliation.py::test_valid_provider_can_be_proposed_but_never_rewrites_original
+tests/test_kr_vendor_reconciliation.py::test_price_basis_divergence_blocks_automatic_replacement
+tests/test_kr_vendor_reconciliation.py::test_nonfinite_original_is_included_in_repair_report[open]
+tests/test_kr_vendor_reconciliation.py::test_nonfinite_original_is_included_in_repair_report[high]
+tests/test_kr_vendor_reconciliation.py::test_nonfinite_original_is_included_in_repair_report[low]
+tests/test_kr_vendor_reconciliation.py::test_nonfinite_original_is_included_in_repair_report[close]
+tests/test_kr_vendor_reconciliation.py::test_nonfinite_original_is_included_in_repair_report[volume]
+tests/test_kr_vendor_reconciliation.py::test_targeted_review_fetches_only_requested_flagged_symbol
+  src/kr_vendor_reconciliation.py:94: DeprecationWarning: The 'generic' unit for NumPy timedelta is deprecated, and will raise an error in the future. This includes implicit conversion of bare integers (e.g. `+ 1`). Please use a specific unit instead.
+    (indexed.index >= day - pd.Timedelta(days=10))
+
+tests/test_kr_vendor_reconciliation.py::test_valid_provider_can_be_proposed_but_never_rewrites_original
+tests/test_kr_vendor_reconciliation.py::test_price_basis_divergence_blocks_automatic_replacement
+tests/test_kr_vendor_reconciliation.py::test_nonfinite_original_is_included_in_repair_report[open]
+tests/test_kr_vendor_reconciliation.py::test_nonfinite_original_is_included_in_repair_report[high]
+tests/test_kr_vendor_reconciliation.py::test_nonfinite_original_is_included_in_repair_report[low]
+tests/test_kr_vendor_reconciliation.py::test_nonfinite_original_is_included_in_repair_report[close]
+tests/test_kr_vendor_reconciliation.py::test_nonfinite_original_is_included_in_repair_report[volume]
+tests/test_kr_vendor_reconciliation.py::test_targeted_review_fetches_only_requested_flagged_symbol
+  src/kr_vendor_reconciliation.py:95: DeprecationWarning: The 'generic' unit for NumPy timedelta is deprecated, and will raise an error in the future. This includes implicit conversion of bare integers (e.g. `+ 1`). Please use a specific unit instead.
+    & (indexed.index <= day + pd.Timedelta(days=10))
+
+tests/test_kr_vendor_reconciliation.py::test_nonfinite_original_is_included_in_repair_report[volume]
+  tests/test_kr_vendor_reconciliation.py:80: FutureWarning: Setting an item of incompatible dtype is deprecated and will raise an error in a future version of pandas. Value 'inf' has dtype incompatible with int64, please explicitly cast to a compatible dtype first.
+    original.loc[10, field] = float("inf")
+
+tests/test_long_term_forward_eval.py: 12 warnings
+  src/long_term_forward_eval.py:48: DeprecationWarning: The 'generic' unit for NumPy timedelta is deprecated, and will raise an error in the future. This includes implicit conversion of bare integers (e.g. `+ 1`). Please use a specific unit instead.
+    if entry is not None and recorded >= (entry + pd.Timedelta(hours=9)).tz_localize("Asia/Seoul"):
+
+tests/test_long_term_probability_lab.py::test_walkforward_does_not_bridge_a_future_invalid_bar
+tests/test_long_term_probability_lab.py::test_walkforward_does_not_bridge_a_future_invalid_bar
+  <venv>/lib/python3.12/site-packages/pandas/core/internals/concat.py:510: DeprecationWarning: The 'generic' unit for NumPy timedelta is deprecated, and will raise an error in the future. This includes implicit conversion of bare integers (e.g. `+ 1`). Please use a specific unit instead.
+    return dtype.type("NaT")
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+292 passed, 88 warnings in 105.37s (0:01:45)

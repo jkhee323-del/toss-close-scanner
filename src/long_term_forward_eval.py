@@ -19,6 +19,11 @@ from sklearn.metrics import brier_score_loss, roc_auc_score
 from .data_integrity_audit import valid_ohlcv_rows
 from .long_term_forward import validate_recording_window
 from .long_term_probability_lab import COST, HORIZONS
+from .market_freshness import estimated_last_completed_session
+
+# KRX short codes in the frozen universe include preferred/new listings such
+# as 00088K and 0030R0. Restrict filenames without dropping these observations.
+SYMBOL = re.compile(r"[0-9A-Z]{6}", re.ASCII)
 
 
 def evaluate_snapshot(snapshot: dict, histories: dict[str, pd.DataFrame],
@@ -28,8 +33,8 @@ def evaluate_snapshot(snapshot: dict, histories: dict[str, pd.DataFrame],
     recorded = pd.Timestamp(snapshot["recorded_at_utc"])
     validate_recording_window(snapshot["signal_date"], recorded)
     if (signal.tzinfo is not None or cutoff.tzinfo is not None
-            or cutoff != cutoff.normalize() or cutoff < signal
-            or cutoff > pd.Timestamp.now(tz="Asia/Seoul").tz_localize(None).normalize()):
+            or signal != signal.normalize() or cutoff != cutoff.normalize() or cutoff < signal
+            or cutoff > estimated_last_completed_session("KR")):
         raise ValueError("Invalid completed-session cutoff")
     if snapshot.get("research_only") is not True or snapshot.get("round_trip_cost") != COST:
         raise ValueError("Unsupported forecast contract")
@@ -61,7 +66,7 @@ def evaluate_snapshot(snapshot: dict, histories: dict[str, pd.DataFrame],
         baseline = float(item["baseline_probability"])
         selected = item["selected_symbols"]
         if (not symbols or len(symbols) != len(set(symbols))
-                or any(not re.fullmatch(r"[0-9]{6}", s) for s in symbols)
+                or any(not isinstance(s, str) or not SYMBOL.fullmatch(s) for s in symbols)
                 or not np.isfinite(scores).all() or ((scores < 0) | (scores > 1)).any()
                 or not math.isfinite(baseline) or not 0 <= baseline <= 1
                 or len(selected) != len(set(selected)) or not set(selected) <= set(symbols)
@@ -116,7 +121,7 @@ def main() -> None:
     content = args.snapshot.read_bytes()
     snapshot = json.loads(content)
     symbols = {p["symbol"] for item in snapshot["horizons"].values() for p in item.get("predictions", [])}
-    if any(not re.fullmatch(r"[0-9]{6}", symbol) for symbol in symbols):
+    if any(not isinstance(symbol, str) or not SYMBOL.fullmatch(symbol) for symbol in symbols):
         raise ValueError("Invalid KRX symbol")
     histories = {s: pd.read_csv(args.history_dir / f"{s}.csv") for s in symbols
                  if (args.history_dir / f"{s}.csv").is_file()}

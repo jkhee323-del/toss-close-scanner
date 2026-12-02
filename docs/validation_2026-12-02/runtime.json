@@ -1,0 +1,55 @@
+{
+  "scanner": {
+    "long_term_period_counts": {
+      "KR": {
+        "1": 489,
+        "2": 489,
+        "3": 489,
+        "4": 489
+      },
+      "US": {
+        "1": 65,
+        "2": 65,
+        "3": 65,
+        "4": 65
+      }
+    },
+    "foreign_symbols_verified": 81,
+    "foreign_candidates_verified": 56,
+    "as_of": "2026-12-01",
+    "valid_symbols": 495,
+    "invalid_symbols_excluded": 4,
+    "older_history_suffix_recovered": 45,
+    "verified_tabs": [
+      0,
+      1,
+      2,
+      3
+    ]
+  },
+  "captures": {
+    "KR": {
+      "price_date": "2026-12-02",
+      "captured_at": "2026-12-02T09:22:04.051040+00:00",
+      "rows": 12,
+      "covered": 0,
+      "missing_input_files": [
+        "history/247540.csv"
+      ],
+      "non_overwrite": true
+    },
+    "US": {
+      "price_date": "2026-12-01",
+      "captured_at": "2026-12-02T09:22:04.209320+00:00",
+      "rows": 12,
+      "covered": 0,
+      "missing_input_files": [
+        "global_history/GM.csv",
+        "global_history/F.csv",
+        "global_history/BAC.csv",
+        "global_history/WFC.csv"
+      ],
+      "non_overwrite": true
+    }
+  }
+}

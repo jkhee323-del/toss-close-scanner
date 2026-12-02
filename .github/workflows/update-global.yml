@@ -1,8 +1,12 @@
 name: Update global market data
 
 on:
+  push:
+    branches: [main]
+    paths:
+      - ".github/workflows/update-global.yml"
   schedule:
-    # 08:10 KST, Monday-Friday (23:10 UTC on the previous UTC date).
+    # 08:10 KST Tuesday-Saturday (23:10 UTC Monday-Friday).
     # This is after the U.S. regular session close in both DST and standard time.
     - cron: "10 23 * * 1-5"
   workflow_dispatch:
@@ -16,6 +20,7 @@ concurrency:
 
 jobs:
   update:
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:
@@ -29,6 +34,8 @@ jobs:
       - run: pip install -r requirements.txt
       - name: Refresh global history and candidates
         run: python -m src.auto_update --market global
+      - name: Validate refreshed KR and global scanner data before committing
+        run: python -m src.production_smoke
       - name: Commit refreshed data
         run: |
           git config user.name "github-actions[bot]"
@@ -38,5 +45,19 @@ jobs:
             echo "No new global trading data."
           else
             git commit -m "Auto-update global market data"
-            git push
+            # Preserve later main commits made while the data fetch was running.
+            git status --short
+            git pull --rebase --autostash origin main
+            git push origin HEAD:main
+          fi
+
+      - name: Sync global data to test site
+        run: |
+          updated_main=$(git rev-parse HEAD)
+          git fetch origin accuracy-lab
+          git switch -C accuracy-lab origin/accuracy-lab
+          git restore --source="$updated_main" --staged --worktree -- data/global_history data/global_candidates.csv
+          if ! git diff --cached --quiet; then
+            git commit -m "Auto-sync global data to test site"
+            git push origin HEAD:accuracy-lab
           fi

@@ -8,9 +8,12 @@ from __future__ import annotations
 
 import argparse
 from datetime import datetime, timezone
+import hashlib
 import json
 import math
+import os
 from pathlib import Path
+from tempfile import NamedTemporaryFile, TemporaryDirectory
 from zoneinfo import ZoneInfo
 
 import pandas as pd
@@ -29,12 +32,33 @@ def make_snapshot(market, root="data"):
     if market not in TZ:
         raise ValueError("Unsupported market")
     instant = datetime.now(timezone.utc)
-    themes = scan_baskets(market, root=root, now=instant)
+    # Freeze each input once: a concurrent price refresh cannot make the hash
+    # describe different bytes from the ones used by the scanner.
+    folder = "history" if market == "KR" else "global_history"
+    hashes = {}
+    with TemporaryDirectory(prefix="scanner-research-") as temporary:
+        staged = Path(temporary)
+        (staged / folder).mkdir()
+        for members in BASKETS[market].values():
+            for symbol in members:
+                relative = f"{folder}/{symbol}.csv"
+                try:
+                    content = (Path(root) / relative).read_bytes()
+                except FileNotFoundError:
+                    hashes[relative] = None
+                    continue
+                hashes[relative] = hashlib.sha256(content).hexdigest()
+                (staged / relative).write_bytes(content)
+        themes = scan_baskets(market, root=staged, now=instant)
     rows = build_research_board(market, themes, {}, {}, {}, instant)
+    source = Path(__file__).parent
+    modules = ("research_archive.py", "theme_discovery.py", "investment_board.py",
+               "long_term_scanner.py", "indicators.py", "data_integrity_audit.py", "market_freshness.py")
     return {
         "schema": SCHEMA, "captured_at": instant.isoformat(), "market": market,
         "price_date": themes["expected_date"], "scope": "offline_price_only",
-        "rows": rows,
+        "rows": rows, "input_sha256": hashes,
+        "code_sha256": {name: hashlib.sha256((source / name).read_bytes()).hexdigest() for name in modules},
     }
 
 
@@ -45,9 +69,19 @@ def save_snapshot(snapshot, directory):
     path = Path(directory) / (snapshot["market"] + "_" + instant.astimezone(timezone.utc).strftime("%Y%m%dT%H%M%S%fZ") + ".json")
     payload = json.dumps(snapshot, ensure_ascii=False, indent=2, allow_nan=False) + "\n"
     path.parent.mkdir(parents=True, exist_ok=True)
-    # Exclusive create: never overwrite an existing observation.
-    with path.open("x", encoding="utf-8") as f:
-        f.write(payload)
+    # Publish only a complete, flushed document. A concurrent writer fails
+    # without replacing an observation or leaving truncated final JSON behind.
+    pending = None
+    try:
+        with NamedTemporaryFile("w", encoding="utf-8", dir=path.parent, delete=False) as f:
+            pending = Path(f.name)
+            f.write(payload)
+            f.flush()
+            os.fsync(f.fileno())
+        os.link(pending, path)
+    finally:
+        if pending is not None:
+            pending.unlink(missing_ok=True)
     return path
 
 

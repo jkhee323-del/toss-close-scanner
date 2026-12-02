@@ -1,68 +1,55 @@
-# Toss Close Scanner v1
+# Toss Close Scanner
 
-토스증권 Open API를 이용해 장 마감 후보를 스캔하고,
-다음 거래일 상승 여부를 백테스트하는 1차 버전입니다.
-
-## 기능
-- 토스증권 OAuth2 Client Credentials 인증
-- 일봉 OHLCV 조회
-- 기술적 특징 계산
-- 규칙 기반 종가매매 점수(0~100)
-- 후보 TOP N 출력
-- 과거 데이터 CSV 기반 백테스트
-- 주문 API는 포함하지 않음
-
-## 설치
-```bash
-python -m venv .venv
-# Windows:
-.venv\Scripts\activate
-# macOS/Linux:
-source .venv/bin/activate
-
-pip install -r requirements.txt
-```
-
-`.env.example`을 `.env`로 복사하고 토스증권 Open API의 client_id/client_secret을 입력하세요.
-
-## 종목 유니버스
-`data/universe.csv`:
-```csv
-symbol,name
-005930,삼성전자
-000660,SK하이닉스
-035420,NAVER
-```
+한국·해외 저장 일봉으로 종가매매 후보와 1·3·6·12개월 기술적 순위를 조회하는 Streamlit 앱입니다. 주문 기능은 없습니다.
 
 ## 실행
-```bash
-python -m src.main scan --top 10
-python -m src.main scan --symbols 005930 000660 035420 --top 10
-python -m src.main backtest --data-dir data/history
-```
 
-CSV 백테스트 파일 형식:
-```csv
-timestamp,open,high,low,close,volume
-2026-01-02,180000,183000,178000,182000,12000000
-```
-
-## 주의
-현재 `score`는 규칙 기반 점수이며 `display_probability`는 실제 확률이 아닙니다.
-실제 상승확률 모델은 충분한 과거 데이터로 out-of-sample 검증과 확률 보정을 거쳐야 합니다.
-
-## 웹 스캐너 실행
+Python 3.11 이상에서 저장소 최상위 디렉터리를 작업 경로로 사용합니다.
 
 ```bash
 python -m pip install -r requirements.txt
 streamlit run app.py
 ```
 
-브라우저에서 종가매매 AI 스캐너가 열립니다. 현재 v1은 한국주식 저장 데이터 기반이며, 모델 점수는 실제 확률이 아닌 순위용 추정치입니다.
+기존 배포 설정의 `streamlit run main.py`도 같은 화면으로 연결됩니다. 두 실행 파일은 같은 페이지 구성을 사용합니다.
+기본 조회는 저장 종목명·일봉으로 실행합니다. 저장 목록 밖의 한국 종목은 6자리 코드, 해외 종목은 티커를 입력하면 외부 조회를 시도합니다. 공급원 접근이 제한되면 조회 실패 안내가 표시됩니다.
 
-## v3.2 변경사항
-- 종목명 대신 코드만 표시되던 항목을 현재 KRX 종목명으로 자동 보완합니다(인터넷 연결 시).
-- 사이드바에 `종목 직접 검색` 기능을 추가했습니다.
-- `삼성전자` 또는 `005930`처럼 종목명/코드를 입력하면 오늘 TOP 신호 포함 여부, 모델 점수, RSI, 거래량 비율, 최근 5일 수익률, 거래대금, 최근 차트를 확인할 수 있습니다.
-- 로컬 499종목에 없는 KOSPI/KOSDAQ 종목도 인터넷 연결 시 일봉을 받아 저장된 모델로 별도 분석합니다.
-- 검색 결과의 모델 점수는 실제 상승확률이 아닙니다.
+## 표시값과 기능 상태
+
+| 기능 | 현재 상태 |
+| --- | --- |
+| 한국·해외 종가 스캐너, 차트, 리포트 | 저장 종가 기반. 표와 차트는 같은 종목의 저장 시세 사용 |
+| 1·3·6·12개월 화면 | 기술적 점수 순위. 검증된 상승 확률이 아님 |
+| 투자 종목 발굴·뉴스·공시·실적·테마 | 국내·미국 각 12종목 연구 화면. 누락·미조회 자료는 근거로 사용하지 않음 |
+| 새 중장기 확률 모델 | 연구 단계. 배포 완료 기준 미충족, 운영 순위에 미반영 |
+| 외국인·기관 순매수 | 수집·검증 코드 구현. 인증 후 실수집 검증과 적용 효과 확인 필요 |
+| CVD | 체결 방향이 있는 파일 분석 가능. 실시간 연결과 적용 효과는 미검증 |
+
+일봉·OBV에서 추정한 값을 실제 CVD로 표시하지 않습니다. 사용자 업로드는 공급원 미검증으로 구분합니다. 수급 자료 누락은 0원 순매수로 대체하지 않습니다.
+시세 기준일과 지연 안내를 확인하세요. 휴장일 공식 달력이 없어 최신성 안내는 보수적인 평일 추정입니다.
+
+## 배포 전 검사
+
+```bash
+python -m pip install pytest
+python -m compileall -q app.py main.py pages src tests
+python -m pytest tests/ -q
+python -m src.production_smoke
+```
+
+테스트는 두 실행 파일, 한국·해외 네 날짜 탭, 리포트, 중장기 네 기간, 외부 연결 실패, 종목별 가격 검증을 포함합니다.
+테스트 통과는 연구 모델의 성능·실시간 공급원 인증 완료를 의미하지 않습니다.
+
+`accuracy-lab`에서 먼저 검증하며 `main` 병합과 실제 배포는 별도 단계입니다. 운영 자동갱신·백업 작업은 `main`에서만 실행하고 검증 후 시세를 커밋합니다. 실험 브랜치 전체를 검토 없이 운영 브랜치로 덮어쓰지 마세요.
+
+## 실데이터 연결
+
+KRX 수집에는 실행 환경의 `KRX_ID`, `KRX_PW`, KIS 실시간 수집에는 `KIS_APP_KEY`, `KIS_APP_SECRET` 또는 발급된 `KIS_WS_APPROVAL_KEY`가 필요합니다. 비밀값은 저장소 파일에 넣지 않습니다.
+수집 프로세스가 만든 수급 스냅샷은 `KRX_FLOW_SNAPSHOT`, 체결 디렉터리는 `KIS_CVD_CAPTURE_DIR`로 연결합니다. GitHub Actions Secrets와 웹 서버 비밀 설정은 별개이며, 키 등록만으로 장중 실수신 검증이 완료되지는 않습니다.
+
+검증 기록은 [docs](docs/)에서 확인할 수 있습니다.
+
+## 투자 발굴 연구 기록
+
+뉴스·공시·실적은 조회한 시점의 자료만 사용하며 과거 성과로 소급하지 않습니다. SEC 자료는 연락처가 포함된 `SEC_USER_AGENT` 설정이 필요합니다. 국내 정형 재무·가치평가 및 종합 선별의 초과성과는 미검증입니다.
+가격 연구 기록은 `python -m src.research_archive capture --market KR --directory <비공개_경로>`로 저장합니다. 입력 파일과 코드의 SHA-256을 기록하고 기존 기록을 덮어쓰지 않습니다. 원자료 보관이나 전자서명을 대신하지 않으며, 공개 저장소에 원문·비공개 기록을 커밋하지 마세요.

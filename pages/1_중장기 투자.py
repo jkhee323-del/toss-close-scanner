@@ -44,6 +44,7 @@ with nav_long:
 
 st.title("📊 중·장기 투자 스캐너")
 st.caption("한국·미국 저장 일봉 기반 기술적 분석 · 실시간 시세가 아닙니다.")
+st.info("1·3·6·12개월 상승 예측 모델은 검증 중입니다. 현재 추천은 기술적 점수 순위이며, 수급·CVD는 추천 점수에 반영되지 않습니다.")
 
 market = st.radio("투자 시장 선택", ["🇰🇷 한국", "🇺🇸 미국"], horizontal=True)
 market_code = "US" if market == "🇺🇸 미국" else "KR"
@@ -82,7 +83,7 @@ def load_recommendations(period, market):
 
 @st.cache_data(ttl=21600, show_spinner=False)
 def load_company_names():
-    listing = load_kr_listing("data", online=True)
+    listing = load_kr_listing("data", online=False)
 
     if listing is None or listing.empty:
         return {}

@@ -5,6 +5,7 @@ on:
     branches: [accuracy-lab]
     paths:
       - "app.py"
+      - "main.py"
       - "pages/**"
       - "src/**"
       - "tests/**"
@@ -30,6 +31,6 @@ jobs:
           python -m pip install --upgrade pip
           python -m pip install -r requirements.txt pytest
       - name: Check Python syntax
-        run: python -m compileall -q app.py pages src tests
+        run: python -m compileall -q app.py main.py pages src tests
       - name: Run scanner regression tests
         run: python -m pytest tests/ -q

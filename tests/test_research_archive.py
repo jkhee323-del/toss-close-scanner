@@ -112,3 +112,33 @@ def test_duplicate_symbols_rejected(paths):
     bad["rows"].append(bad["rows"][0])
     with pytest.raises(ValueError, match="universe"):
         archive.evaluate_snapshot(bad, root, benchmark, basis_confirmed=True, now=LATER)
+
+
+def test_failed_publication_leaves_no_partial_snapshot(tmp_path, monkeypatch):
+    def fail(*args):
+        raise OSError("simulated publication failure")
+    monkeypatch.setattr(archive.os, "link", fail)
+    with pytest.raises(OSError, match="publication"):
+        archive.save_snapshot(snapshot(), tmp_path)
+    assert list(tmp_path.iterdir()) == []
+
+
+def test_capture_hashes_the_exact_bytes_used_for_analysis(tmp_path, monkeypatch):
+    import hashlib
+    from src.theme_discovery import summarize_baskets
+    root = tmp_path / "data"
+    (root / "history").mkdir(parents=True)
+    original = root / "history/005930.csv"
+    original.write_bytes(b"frozen-input")
+    def scan(market, root, now):
+        # Simulate a refresh after capture has read the source file.
+        original.write_bytes(b"new-price-file")
+        assert (root / "history/005930.csv").read_bytes() == b"frozen-input"
+        from src.market_freshness import estimated_last_completed_session
+        return summarize_baskets(market, {}, str(estimated_last_completed_session(market, now=now).date()))
+    monkeypatch.setattr(archive, "scan_baskets", scan)
+    result = archive.make_snapshot("KR", root)
+    assert result["input_sha256"]["history/005930.csv"] == hashlib.sha256(b"frozen-input").hexdigest()
+    assert result["input_sha256"]["history/000660.csv"] is None
+    assert len(result["code_sha256"]) == 7
+    assert all(len(value) == 64 for value in result["code_sha256"].values())

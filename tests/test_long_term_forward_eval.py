@@ -73,3 +73,30 @@ def test_duplicate_frozen_symbols_are_rejected():
     snap["horizons"]["20"]["predictions"][1]["symbol"] = "000001"
     with pytest.raises(ValueError, match="Invalid frozen predictions"):
         evaluate_snapshot(snap, histories, dates, str(dates[20].date()))
+
+
+def test_actual_frozen_krx_alphanumeric_codes_remain_in_cohort():
+    snap, histories, dates = fixture()
+    histories["00088K"] = histories.pop("000001")
+    for item in snap["horizons"].values():
+        item["predictions"][0]["symbol"] = "00088K"
+        item["selected_symbols"][0] = "00088K"
+    row = evaluate_snapshot(snap, histories, dates, str(dates[20].date()))[0]
+    assert row["expected"] == row["matured"] == 2
+    assert row["status"] == "evaluated"
+
+
+@pytest.mark.parametrize("symbol", ["../foo", "12345/", "00088k", "00000\n"])
+def test_unsafe_symbols_still_rejected(symbol):
+    snap, histories, dates = fixture()
+    snap["horizons"]["20"]["predictions"][0]["symbol"] = symbol
+    with pytest.raises(ValueError, match="Invalid frozen predictions"):
+        evaluate_snapshot(snap, histories, dates, str(dates[20].date()))
+
+
+def test_unfinished_session_cannot_be_evaluated(monkeypatch):
+    import src.long_term_forward_eval as module
+    snap, histories, dates = fixture()
+    monkeypatch.setattr(module, "estimated_last_completed_session", lambda market: dates[19])
+    with pytest.raises(ValueError, match="completed-session cutoff"):
+        evaluate_snapshot(snap, histories, dates, str(dates[20].date()))

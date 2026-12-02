@@ -23,7 +23,7 @@ def test_global_valid_history():
     assert out["date"].is_monotonic_increasing
 
 
-@pytest.mark.parametrize("damage", ["duplicate", "negative", "bad_ohlc", "stale", "short", "future"])
+@pytest.mark.parametrize("damage", ["duplicate", "negative", "bad_ohlc", "stale", "short", "future", "inf"])
 def test_global_invalid_history(damage):
     df = valid_frame()
     if damage == "duplicate":
@@ -38,12 +38,17 @@ def test_global_invalid_history(damage):
         df = df.tail(10)
     elif damage == "future":
         df.loc[99, "date"] = pd.Timestamp.now() + pd.Timedelta(days=10)
+    elif damage == "inf":
+        df["volume"] = float("inf")
     with pytest.raises(ValueError):
         updater._validate_global_history(df, "TEST")
 
 
 def test_global_partial_outage_preserves_candidate_cache(tmp_path, monkeypatch):
     history = tmp_path / "history"
+    history.mkdir()
+    existing = history / "AAA.csv"
+    existing.write_text("original-history", encoding="utf-8")
     cache = tmp_path / "candidates.csv"
     cache.write_text("original-cache", encoding="utf-8")
     monkeypatch.setattr(updater, "GLOBAL_HISTORY", history)
@@ -56,6 +61,7 @@ def test_global_partial_outage_preserves_candidate_cache(tmp_path, monkeypatch):
     with pytest.raises(RuntimeError, match="Global feed incomplete"):
         updater.update_global()
     assert cache.read_text(encoding="utf-8") == "original-cache"
+    assert existing.read_text(encoding="utf-8") == "original-history"
 
 
 def test_global_download_preserves_tokyo_exchange_session_date(monkeypatch):
@@ -70,3 +76,14 @@ def test_global_download_preserves_tokyo_exchange_session_date(monkeypatch):
     monkeypatch.setitem(sys.modules, "yfinance", SimpleNamespace(download=lambda *args, **kwargs: raw))
     result = updater._fetch_global("7203.T")
     assert result["date"].iloc[0] == pd.Timestamp("2026-11-13")
+
+
+def test_daytime_refresh_excludes_unfinished_us_bar():
+    frame = valid_frame()
+    last = frame["date"].max()
+    # New York noon on the last observed weekday, long before the cutoff.
+    now = last.tz_localize("America/New_York") + pd.Timedelta(hours=12)
+    out = updater.completed_global_history(frame, "TEST", "미국", now=now)
+    assert out["date"].max() == last - pd.offsets.BDay(1)
+    closed = updater.completed_global_history(frame, "TEST", "미국", now=now + pd.Timedelta(hours=7))
+    assert closed["date"].max() == last

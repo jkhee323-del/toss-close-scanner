@@ -5,7 +5,7 @@ python-dotenv>=1.0,<2
 scikit-learn==1.8.0
 finance-datareader>=0.9.90
 pykrx>=1.0.48
-streamlit>=1.40,<2
+streamlit==1.67.0
 plotly>=5.24,<7
 
 yfinance>=0.2.54,<1

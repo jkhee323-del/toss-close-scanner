@@ -14,6 +14,8 @@ import plotly.graph_objects as go
 import streamlit as st
 
 from src.indicators import add_indicators
+from src.price_history import load_overseas_chart
+from src.data_integrity_audit import recent_valid_segment
 from src.global_cache_validation import validate_global_candidates
 from src.market_freshness import find_stale_cached_symbols, session_notice, venue_for_country
 from src.cvd import compute_cvd, cvd_divergence
@@ -33,7 +35,7 @@ st.markdown(r"""
 <style>
 html, body, [class*="css"] { font-family: "Pretendard", "Malgun Gothic", "Apple SD Gothic Neo", sans-serif; }
 .stApp { background:#f4f5f8; }
-.block-container { padding-top:.9rem; padding-bottom:2rem; max-width:1680px; }
+.block-container { padding-top:4rem; padding-bottom:2rem; max-width:1680px; }
 header[data-testid="stHeader"] { background:transparent; }
 [data-testid="stSidebar"] { background:#fff; border-right:1px solid #e7ebf0; }
 div[data-testid="stVerticalBlockBorderWrapper"] { background:#fff; border-radius:8px; border-color:#e3e7ee !important; }
@@ -132,7 +134,7 @@ def make_link(**over) -> str:
 # ── 데이터 로딩 (캐시) ──────────────────────────────────────────────────────
 @st.cache_data(show_spinner=False, ttl=6 * 3600)
 def get_listing():
-    return load_kr_listing("data", online=True)
+    return load_kr_listing("data", online=False)
 
 
 @st.cache_data(show_spinner=False)
@@ -159,7 +161,10 @@ def load_saved_models():
 def fetch_kr_history(symbol: str, bars: int = 260) -> pd.DataFrame:
     local = Path("data/history") / f"{symbol}.csv"
     if local.exists():
-        return pd.read_csv(local, parse_dates=["date"]).sort_values("date").reset_index(drop=True)
+        history = recent_valid_segment(pd.read_csv(local), minimum_rows=260)
+        if history.empty:
+            raise ValueError("해당 종목은 유효한 최근 일봉이 부족해 분석에서 제외했습니다.")
+        return history
     errors = []
     try:
         return TossClient().get_daily_history(symbol, bars=bars)
@@ -223,47 +228,7 @@ def sel_from_kr_row(r, latest_date) -> dict:
 # ── 해외 ────────────────────────────────────────────────────────────────────
 @st.cache_data(show_spinner=False, ttl=900)
 def load_us_chart(symbol: str, bars: int = 180):
-    """미국·해외 일봉: yfinance 우선, Yahoo chart JSON을 보조 경로로 사용합니다."""
-    symbol = symbol.strip().upper()
-    errors = []
-    try:
-        import yfinance as yf
-
-        raw = yf.download(symbol, period="1y", interval="1d", auto_adjust=False, progress=False, threads=False)
-        if raw is not None and not raw.empty:
-            if isinstance(raw.columns, pd.MultiIndex):
-                raw.columns = [c[0] if isinstance(c, tuple) else c for c in raw.columns]
-            raw = raw.reset_index()
-            raw = raw.rename(columns={"Date": "date", "Open": "open", "High": "high", "Low": "low", "Close": "close", "Volume": "volume"})
-            need = ["date", "open", "high", "low", "close", "volume"]
-            if all(c in raw.columns for c in need):
-                out = raw[need].copy()
-                out["date"] = pd.to_datetime(out["date"]).dt.tz_localize(None)
-                out = out.dropna(subset=["open", "high", "low", "close", "volume"]).sort_values("date")
-                if not out.empty:
-                    return out.tail(bars).reset_index(drop=True)
-    except Exception as e:  # noqa: BLE001
-        errors.append(f"yfinance: {e}")
-    try:
-        import requests
-
-        url = f"https://query1.finance.yahoo.com/v8/finance/chart/{symbol}"
-        r = requests.get(url, params={"range": "1y", "interval": "1d", "events": "history"}, headers={"User-Agent": "Mozilla/5.0"}, timeout=12)
-        r.raise_for_status()
-        result = r.json()["chart"]["result"][0]
-        ts = result.get("timestamp", [])
-        qd = result["indicators"]["quote"][0]
-        out = pd.DataFrame({
-            "date": pd.to_datetime(ts, unit="s", utc=True).tz_convert(None),
-            "open": qd.get("open", []), "high": qd.get("high", []), "low": qd.get("low", []),
-            "close": qd.get("close", []), "volume": qd.get("volume", []),
-        })
-        out = out.dropna(subset=["open", "high", "low", "close", "volume"]).sort_values("date")
-        if not out.empty:
-            return out.tail(bars).reset_index(drop=True)
-    except Exception as e:  # noqa: BLE001
-        errors.append(f"Yahoo: {e}")
-    raise ValueError("해외 가격 데이터를 받지 못했습니다. 티커를 확인해주세요. " + " | ".join(errors[-2:]))
+    return load_overseas_chart(symbol, bars)
 
 
 def technical_candidate_score(row) -> float:
@@ -509,8 +474,6 @@ def report_us(sel: dict):
 
 
 # ── 스캐너 화면 전환 ──
-
-# ── 스캐너 화면 전환 ──
 nav_short, nav_long = st.columns(2)
 
 with nav_short:
@@ -528,6 +491,8 @@ with nav_long:
     )
 
 
+
+st.page_link("pages/5_Investment_Board.py", label="🔎 투자 종목 발굴 · 뉴스·공시·실적·테마")
 
 # ── 사이드바 (설정) ─────────────────────────────────────────────────────────
 n0 = min(30, max(5, to_int(qget("n"), 14)))
@@ -783,7 +748,8 @@ with st.container(border=True):
         st.markdown('<div class="rep-empty">목록에서 <b>리포트</b> 버튼을 누르면 이 자리에 표시됩니다.</div>', unsafe_allow_html=True)
 
 # ── 실험실: 실제 체결 방향이 있는 CSV만 CVD 계산 ──────────────────────────────
-with st.expander("🧪 실제 체결 데이터 CVD (CSV 업로드 · 실험 기능)"):
+with st.expander("🧪 체결 데이터 CVD 분석 · 실험 기능"):
+    st.caption("실시간 자동 연결은 아직 검증되지 않았습니다. 저장 체결과 업로드 파일을 분석합니다.")
     st.caption(
         "필수 열: timestamp(타임존 포함), volume, aggressor_side(buy/sell). 선택 열: price(체결가, 5분 다이버전스 분석). "
         "KIS KRX 체결 내역 CSV도 지원합니다. CVD는 파일의 첫 체결부터 집계합니다. "
@@ -798,6 +764,8 @@ with st.expander("🧪 실제 체결 데이터 CVD (CSV 업로드 · 실험 기�
         candidate = Path(capture_dir) / f"cvd-{sym}.csv"
         if candidate.is_file():
             capture_path = candidate
+    if cvd_file is None and capture_path is None:
+        st.info("분석할 체결 자료가 없습니다. 실제 체결 방향이 있는 데이터가 연결되면 CVD를 표시합니다.")
     if cvd_file is not None or capture_path is not None:
         if cvd_file is not None and cvd_file.size > 5 * 1024 * 1024:
             st.error("체결 파일은 5MB 이하만 지원합니다.")

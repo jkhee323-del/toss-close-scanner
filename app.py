@@ -718,6 +718,7 @@ c_mkt.markdown(seg([("🇰🇷 한국", make_link(m="kr", d=0, sym="", q="", rep
                     ("🌎 해외", make_link(m="us", d=0, sym="", q="", rep=""), market == "us")], css="mkt"), unsafe_allow_html=True)
 
 st.page_link("pages/1_중장기 투자.py", label="📊 중·장기 투자 스캐너 보기")
+st.page_link("pages/5_Investment_Board.py", label="🔎 투자 종목 발굴 (검증용 미리보기)")
 
 if q:
     if cands:

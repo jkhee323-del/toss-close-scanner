@@ -27,6 +27,8 @@ GLOBAL_UNIVERSE = [
 
 # 검색 전용(추천 스캔에는 넣지 않음)
 EXTRA_US = [
+    ("GM", "General Motors", "미국"), ("F", "Ford", "미국"),
+    ("BAC", "Bank of America", "미국"), ("WFC", "Wells Fargo", "미국"),
     ("GOOG", "Alphabet (C)", "미국"), ("INTC", "Intel", "미국"), ("MU", "Micron Technology", "미국"),
     ("QCOM", "Qualcomm", "미국"), ("TSM", "TSMC (ADR)", "미국"), ("ORCL", "Oracle", "미국"),
     ("CRM", "Salesforce", "미국"), ("ADBE", "Adobe", "미국"), ("DIS", "Walt Disney", "미국"),
@@ -49,6 +51,7 @@ EXTRA_US = [
 ]
 
 KOREAN_ALIASES = {
+    "GM": ("제너럴모터스",), "F": ("포드",), "BAC": ("뱅크오브아메리카",), "WFC": ("웰스파고",),
     "AAPL": ("애플",), "MSFT": ("마이크로소프트", "마소"), "NVDA": ("엔비디아",), "AMZN": ("아마존",),
     "META": ("메타", "페이스북"), "GOOGL": ("구글", "알파벳"), "GOOG": ("구글C", "알파벳C"), "TSLA": ("테슬라",),
     "AVGO": ("브로드컴",), "AMD": ("에이엠디",), "NFLX": ("넷플릭스",), "PLTR": ("팔란티어",),

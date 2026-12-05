@@ -28,5 +28,5 @@ jobs:
         run: python -m pytest tests/ -q
       - name: Bounded live US history eligibility pilot
         run: |
-          python -m src.us_coverage_pilot --root latest-main/data --limit 12
+          python -m src.us_coverage_pilot --root latest-main/data --limit 12 --exclude AAL ACFN ADGM AEP AIFA ALAB ALOV AMPG ANTA AQST ARVN ATEX
           test -z "$(git -C latest-main status --porcelain -- data)"

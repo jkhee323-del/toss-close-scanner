@@ -1,0 +1,32 @@
+name: US missing-history pilot verification
+on:
+  pull_request:
+    branches: [official-feed-readiness-20261205]
+    types: [opened, synchronize, reopened]
+permissions:
+  contents: read
+jobs:
+  verify:
+    if: github.head_ref == 'us-coverage-pilot-20261205'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: b440d70f68a927548b0df088927b28b2df9d1d75
+          path: latest-main
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+          cache: pip
+      - run: python -m pip install -r requirements.txt pytest
+      - name: Full regression
+        run: python -m pytest tests/ -q
+      - name: Bounded live US history eligibility pilot
+        run: |
+          python -m src.us_coverage_pilot --root latest-main/data --limit 12
+          test -z "$(git -C latest-main status --porcelain -- data)"

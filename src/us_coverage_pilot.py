@@ -59,6 +59,17 @@ def missing_symbols(root: Path, limit: int, exclude=()) -> list[str]:
     return [missing[i * len(missing) // n] for i in range(n)] if n else []
 
 
+def select_reviewed_symbols(root: Path, symbols) -> list[str]:
+    """Recheck an explicit prior-pilot list without broadening discovery limits."""
+    chosen = list(symbols)
+    if not 1 <= len(chosen) <= 24 or len(chosen) != len(set(chosen)):
+        raise ValueError("Reviewed list must contain 1-24 unique symbols")
+    eligible = set(classify_missing(root)["equity_label"])
+    if not set(chosen).issubset(eligible):
+        raise ValueError("Reviewed list contains non-missing or ineligible symbols")
+    return chosen
+
+
 def validate_pilot(raw: pd.DataFrame, symbol: str, session: pd.Timestamp) -> pd.DataFrame:
     # Require explicit symbol identity; no fallback to unlabeled price frames.
     if raw is None or raw.empty:
@@ -80,10 +91,13 @@ def download(symbol):
                        progress=False, threads=False, timeout=12, multi_level_index=True)
 
 
-def pilot(root: Path, limit=12, fetch=download, *, now=None, delay=1.0, exclude=()):
+def pilot(root: Path, limit=12, fetch=download, *, now=None, delay=1.0, exclude=(), reviewed_symbols=None):
     groups = classify_missing(root)
     excluded = sorted(set(exclude))
-    chosen = missing_symbols(root, limit, excluded)
+    if reviewed_symbols is not None and excluded:
+        raise ValueError("Explicit reviewed list cannot be combined with exclusions")
+    chosen = (missing_symbols(root, limit, excluded) if reviewed_symbols is None
+              else select_reviewed_symbols(root, reviewed_symbols))
     _, before = get_recommendations_with_coverage("4", "US", data_dir=root)
     # Compare against the same observed cached ranking date; weekday estimate
     # is merely a conservative upper cutoff, not an exchange calendar proof.
@@ -125,6 +139,7 @@ def pilot(root: Path, limit=12, fetch=download, *, now=None, delay=1.0, exclude=
             raise RuntimeError("Coverage did not reconcile")
     return {"session": session.date().isoformat(), "roster": before["universe_size"],
             "missing_before": before["missing_history"], "missing_label_counts": {k: len(v) for k, v in groups.items()},
+            "selection_mode": "reviewed" if reviewed_symbols is not None else "discovery",
             "excluded_prior_symbols": excluded, "planned_symbols": chosen, "planned": len(chosen),
             "attempted": len(records), "eligible": added, "ranked_before": before["ranked"],
             "ranked_after_temporary": after["ranked"], "records": records,
@@ -136,8 +151,10 @@ def main():
     p.add_argument("--root", type=Path, required=True)
     p.add_argument("--limit", type=int, default=12)
     p.add_argument("--exclude", nargs="*", default=[], help="Prior attempted tickers to omit from this bounded pilot")
+    p.add_argument("--reviewed-symbols", nargs="+", help="Explicit bounded list from previously reviewed pilots")
     a = p.parse_args()
-    print("US coverage pilot:", json.dumps(pilot(a.root, a.limit, exclude=a.exclude), ensure_ascii=False))
+    print("US coverage pilot:", json.dumps(pilot(a.root, a.limit, exclude=a.exclude,
+                                                 reviewed_symbols=a.reviewed_symbols), ensure_ascii=False))
 
 
 if __name__ == "__main__":

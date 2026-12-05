@@ -13,10 +13,45 @@ from .kr_naver_provider import fetch_naver_ohlcv
 from .kr_recent_refresh_guard import verified_new_candles
 
 
+def describe_price_basis(saved: pd.DataFrame, raw: pd.DataFrame, target: pd.Timestamp) -> dict:
+    """Explain rejected overlap only. A stable ratio is not proof of a corporate action."""
+    def closes(frame):
+        part = frame.loc[:, ["date", "close"]].copy()
+        part["date"] = pd.to_datetime(part["date"], errors="coerce").dt.normalize()
+        part["close"] = pd.to_numeric(part["close"], errors="coerce")
+        if part["date"].isna().any() or part["date"].duplicated().any():
+            raise ValueError("Ambiguous dates")
+        return part.loc[(part["date"] <= target) & part["close"].gt(0) &
+                        part["close"].lt(float("inf"))]
+    overlap = closes(saved.tail(20)).merge(closes(raw), on="date", suffixes=("_saved", "_provider"))
+    ratios = overlap["close_saved"] / overlap["close_provider"]
+    valid = ratios.gt(0) & ratios.lt(float("inf"))
+    overlap, ratios = overlap.loc[valid], ratios.loc[valid]
+    if len(ratios) < 3:
+        return {"pattern": "insufficient_overlap", "overlap": len(ratios)}
+    deviations = (ratios - 1).abs()
+    bad = deviations.gt(0.01)
+    median = float(ratios.median())
+    spread = float((ratios / median - 1).abs().max())
+    if not bad.any():
+        pattern = "within_tolerance"
+    elif bad.all() and spread <= 0.005:
+        pattern = "consistent_scale_difference"
+    elif int(bad.sum()) == 1:
+        pattern = "isolated_disagreement"
+    else:
+        pattern = "mixed_disagreement"
+    return {"pattern": pattern, "overlap": len(ratios), "mismatched_sessions": int(bad.sum()),
+            "median_saved_to_provider_ratio": round(median, 8),
+            "max_relative_deviation_pct": round(float(deviations.max()) * 100, 4),
+            "worst_session": overlap.loc[deviations.idxmax(), "date"].date().isoformat()}
+
+
 def classify(path: Path, target: pd.Timestamp, fetch=fetch_naver_ohlcv) -> dict:
     """Use the existing append gate unchanged; distinguish data gaps from provider rejection."""
     target = pd.Timestamp(target).normalize()
     out = {"symbol": path.stem}
+    saved = raw = None
     try:
         saved = pd.read_csv(path, parse_dates=["date"]).sort_values("date")
         if saved.empty or saved["date"].isna().any() or saved["date"].duplicated().any():
@@ -42,6 +77,11 @@ def classify(path: Path, target: pd.Timestamp, fetch=fetch_naver_ohlcv) -> dict:
         message = str(exc).lower()
         if "adjustment bases disagree" in message:
             status = "price_basis_mismatch"
+            if saved is not None and raw is not None:
+                try:
+                    out["basis_diagnostic"] = describe_price_basis(saved, raw, target)
+                except (ValueError, TypeError, KeyError, AttributeError, OverflowError):
+                    out["basis_diagnostic"] = {"pattern": "diagnostic_unavailable"}
         elif "insufficient independent overlap" in message:
             status = "insufficient_overlap"
         elif "invalid provider ohlcv" in message or "invalid alternative provider feed" in message:
@@ -72,7 +112,9 @@ def diagnose(root: Path, limit: int = 20) -> dict:
     return {"confirmed_session": coverage["confirmed_session"], "coverage": coverage["counts"],
             "total": coverage["total"], "unsupported_stale_count": len(unsupported),
             "unsupported_stale_symbols": unsupported, "pilot_size": n,
-            "pilot_counts": dict(Counter(row["status"] for row in results)), "pilot_rows": results,
+            "pilot_counts": dict(Counter(row["status"] for row in results)),
+            "basis_patterns": dict(Counter(row["basis_diagnostic"]["pattern"] for row in results
+                                           if "basis_diagnostic" in row)), "pilot_rows": results,
             "price_files_written": 0}
 
 

@@ -10,6 +10,11 @@ from src import disclosure_discovery as filings
 NOW = datetime(2026, 12, 1, 9, tzinfo=timezone.utc)
 
 
+@pytest.fixture(autouse=True)
+def clear_filing_cooldown(monkeypatch):
+    monkeypatch.setattr(filings, "_BLOCKED_UNTIL", {})
+
+
 def test_gdelt_429_stops_remaining_requests(monkeypatch):
     monkeypatch.setattr(news, "_GDELT_NEXT", 0.0)
     monkeypatch.setattr(news, "_GDELT_BLOCKED", 0.0)
@@ -69,7 +74,7 @@ def test_sec_missing_contact_skips_network(monkeypatch):
 
 
 def test_dart_429_stops_remaining_requests(monkeypatch):
-    get = Mock(return_value=Mock(status_code=429))
+    get = Mock(return_value=Mock(status_code=429, headers={}))
     monkeypatch.setattr(filings.requests, "get", get)
     result = filings.fetch_disclosures("KR")
     assert get.call_count == 1
@@ -87,3 +92,27 @@ def test_gdelt_403_stops_remaining_requests(monkeypatch):
     assert result["NVDA"]["reason"] == "access_denied"
     assert result["MSFT"]["reason"] == "cooldown"
     assert news.discovery_rows(result) == []
+
+
+def test_dart_cooldown_persists_across_separate_calls(monkeypatch):
+    get = Mock(return_value=Mock(status_code=429, headers={"Retry-After": "3600"}))
+    monkeypatch.setattr(filings.requests, "get", get)
+    filings.fetch_disclosures("KR", days=3)
+    second = filings.fetch_disclosures("KR", days=7)
+    assert get.call_count == 1
+    assert all(item["status"] == "rate_limited" for item in second.values())
+    assert filings._BLOCKED_UNTIL["KR"] > filings.time.monotonic() + 3500
+
+
+def test_dart_block_does_not_block_sec(monkeypatch):
+    monkeypatch.setenv("SEC_USER_AGENT", "Example test contact test@example.invalid")
+    get = Mock(side_effect=[Mock(status_code=403, headers={}), Mock(status_code=429, headers={})])
+    monkeypatch.setattr(filings.requests, "get", get)
+    filings.fetch_disclosures("KR")
+    filings.fetch_disclosures("US")
+    assert get.call_count == 2
+    assert set(filings._BLOCKED_UNTIL) == {"KR", "US"}
+
+
+def test_cooldown_ignores_nonfinite_retry_after():
+    assert filings._cooldown(Mock(headers={"Retry-After": "nan"})) == filings._MIN_COOLDOWN

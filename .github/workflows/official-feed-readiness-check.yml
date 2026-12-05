@@ -1,0 +1,54 @@
+name: Official feed readiness verification
+on:
+  pull_request:
+    branches: [long-term-coverage-ui-20261205]
+    types: [opened, synchronize, reopened]
+permissions:
+  contents: read
+jobs:
+  verify:
+    if: github.head_ref == 'official-feed-readiness-20261205'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      ENABLE_RESEARCH_LIVE_PROVIDERS: "0"
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+          cache: pip
+      - run: python -m pip install -r requirements.txt pytest
+      - name: Full regression suite
+        run: python -m pytest tests/ -q
+      - name: Report regression-created data changes separately
+        run: git status --short -- data
+      - name: Keyless official source probe (read-only counts only)
+        run: |
+          git status --porcelain -- data
+          git status --porcelain -- data > "$RUNNER_TEMP/feed-data-before.txt"
+          git diff --binary HEAD -- data > "$RUNNER_TEMP/feed-diff-before.txt"
+          python - <<'PY'
+          import os, hashlib
+          from pathlib import Path
+          def fingerprint():
+              return {str(p): hashlib.sha256(p.read_bytes()).hexdigest() for p in Path("data").rglob("*") if p.is_file()}
+          before = fingerprint()
+          from datetime import datetime, timezone
+          from src.disclosure_discovery import fetch_disclosures
+          from src.issuer_releases import fetch_releases
+          os.environ.pop("SEC_USER_AGENT", None)
+          print("Probe UTC:", datetime.now(timezone.utc).isoformat())
+          for label, result, key in (
+              ("DART", fetch_disclosures("KR", 7), "filings"),
+              ("SEC", fetch_disclosures("US", 7), "filings"),
+              ("KR issuer", fetch_releases("KR", 7), "releases"),
+              ("US issuer", fetch_releases("US", 7), "releases")):
+              print("Official feed:", label, {s: {"status": x["status"], "count": len(x[key])} for s, x in result.items()})
+          assert all(x["status"] == "not_configured" for x in fetch_disclosures("US").values())
+          after = fingerprint()
+          assert before == after, "Official probe modified files in data"
+          print("Official probe data bytes unchanged:", len(before))
+          PY

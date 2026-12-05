@@ -27,6 +27,9 @@ jobs:
         run: git status --short -- data
       - name: Keyless official source probe (read-only counts only)
         run: |
+          git status --porcelain -- data
+          git status --porcelain -- data > "$RUNNER_TEMP/feed-data-before.txt"
+          git diff --binary HEAD -- data > "$RUNNER_TEMP/feed-diff-before.txt"
           python - <<'PY'
           import os, hashlib
           from pathlib import Path

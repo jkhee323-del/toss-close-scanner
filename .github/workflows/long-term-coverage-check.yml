@@ -45,12 +45,18 @@ jobs:
         run: |
           python - <<'PY'
           from streamlit.testing.v1 import AppTest
-          app = AppTest.from_file("pages/1_중장기 투자.py", default_timeout=120).run()
+          app = AppTest.from_file("app.py", default_timeout=120)
+          app.switch_page("pages/1_중장기 투자.py").run()
           assert not app.exception
           app.button[0].click().run()
           assert not app.exception
           assert any("분석 대상 범위:" in c.value for c in app.caption)
           assert any("분석 제외" in c.value for c in app.warning)
           assert app.dataframe
-          print("Long-term coverage page rendering passed")
+          app.radio[0].set_value("🇺🇸 미국").run()
+          assert not app.exception, [x.message for x in app.exception]
+          assert any("분석 대상 범위:" in c.value for c in app.caption)
+          assert any("파일 없음" in c.value for c in app.warning)
+          assert app.dataframe
+          print("Long-term coverage page rendering passed for both markets")
           PY

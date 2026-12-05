@@ -4,7 +4,7 @@ import os
 import pandas as pd
 import streamlit as st
 
-from src.long_term_scanner import HORIZONS, get_recommendations
+from src.long_term_scanner import HORIZONS, get_recommendations_with_coverage
 from src.market_freshness import session_notice
 from src.investor_flow import fetch_investor_flows
 from src.investor_flow_import import summarize_imported_flows
@@ -64,7 +64,7 @@ if run_analysis:
 @st.cache_data(ttl=3600, show_spinner=False)
 
 def load_recommendations(period, market):
-    return get_recommendations(period, market=market)
+    return get_recommendations_with_coverage(period, market=market)
 
 
 
@@ -88,8 +88,27 @@ if not st.session_state.get("long_term_scan_active", False):
 
 with st.spinner("중·장기 투자 종목을 분석하고 있습니다..."):
 
-    result = load_recommendations(choice, market_code)
+    result, coverage = load_recommendations(choice, market_code)
 
+
+total = coverage["universe_size"]
+ranked = coverage["ranked"]
+st.caption(f"분석 대상 범위: {ranked} / {total}개 · "
+           + ("저장된 국내 종목 파일 기준" if market_code == "KR" else "등록된 미국 종목 기준"))
+if total and ranked < total:
+    st.warning(f"분석 제외 {total - ranked}개: 이전 기준일 {coverage['older_eligible']}개, "
+               f"분석 조건 미충족 {coverage['ineligible']}개, "
+               f"파일 없음 {coverage['missing_history']}개. 이전 가격을 최신 순위에 섞지 않습니다.")
+    with st.expander("제외 종목코드와 기준일별 분석 가능 수"):
+        st.caption("분석 조건 미충족은 데이터 길이·가격 검증 등 여러 원인을 포함합니다. "
+                   "거래정지 또는 가격 오류로 확정된 것은 아닙니다.")
+        for key, label in (("older_eligible", "이전 기준일"), ("ineligible", "분석 조건 미충족"),
+                           ("missing_history", "파일 없음")):
+            symbols = coverage["excluded"][key]
+            if symbols:
+                st.write(f"{label} ({len(symbols)}개): " + ", ".join(symbols))
+        st.write("분석 가능 종목의 저장 기준일별 수", coverage["eligible_by_session"])
+st.caption("저장 파일의 분석 가능 범위이며 거래소 전체 상장 종목 수 또는 실시간 시세 반영률이 아닙니다.")
 
 if result.empty:
     st.warning("분석 가능한 종목 데이터가 없습니다.")

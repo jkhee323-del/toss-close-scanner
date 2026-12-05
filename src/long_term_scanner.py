@@ -162,48 +162,58 @@ def analyze_stock(path: Path, horizon: int, as_of_date: str | None = None, histo
 
 
 
-def get_recommendations(choice: str, market: str = "KR"):
+def get_recommendations_with_coverage(choice: str, market: str = "KR", *, data_dir=None):
+    """Rank on a single cached session; account for every configured symbol.
 
-    """웹사이트에서 사용할 중·장기 추천 종목 반환."""
+    Coverage describes technical eligibility, not live exchange completeness.
+    KR universe is the stored history roster; US universe is the configured CSV.
+    Older scores are never promoted into the current ranking.
+    """
+    if choice not in HORIZONS or market not in {"KR", "US"}:
+        raise ValueError("Unsupported market or horizon")
+    _, horizon = HORIZONS[choice]
+    history_dir = (Path(data_dir) / ("global_history" if market == "US" else "history")
+                   if data_dir is not None else US_HISTORY_DIR if market == "US" else HISTORY_DIR)
+    if market == "US":
+        roster = Path(data_dir) / "us_universe.csv" if data_dir is not None else Path("data/us_universe.csv")
+        symbols = set(pd.read_csv(roster, dtype=str)["ticker"].dropna())
+    else:
+        symbols = {p.stem for p in history_dir.glob("*.csv")}
+    results, missing, ineligible = [], [], []
+    for symbol in sorted(symbols):
+        path = history_dir / (symbol + ".csv")
+        if not path.is_file():
+            missing.append(symbol)
+            continue
+        result = analyze_stock(path, horizon)
+        if result is None:
+            ineligible.append(symbol)
+        else:
+            results.append(result)
+    df = pd.DataFrame(results)
+    latest = str(df["기준일"].max()) if not df.empty else None
+    older = []
+    date_counts = {}
+    if latest is not None:
+        date_counts = {str(day): int(n) for day, n in df["기준일"].value_counts().sort_index().items()}
+        older = sorted(df.loc[df["기준일"] != latest, "종목코드"].tolist())
+        df = df.loc[df["기준일"] == latest].sort_values(
+            ["점수", "기간수익률(%)"], ascending=[False, False]).reset_index(drop=True)
+    report = {
+        "market": market, "horizon": choice, "ranking_session": latest,
+        "universe_size": len(symbols), "ranked": len(df),
+        "older_eligible": len(older), "ineligible": len(ineligible),
+        "missing_history": len(missing), "eligible_by_session": date_counts,
+        "excluded": {"older_eligible": older, "ineligible": ineligible, "missing_history": missing},
+    }
+    return df, report
+
+
+def get_recommendations(choice: str, market: str = "KR"):
+    """Backward-compatible ranking interface for scanner and smoke checks."""
     if choice not in HORIZONS:
         return pd.DataFrame()
-
-    _, horizon = HORIZONS[choice]
-    results = []
-
-
-    history_dir = US_HISTORY_DIR if market == "US" else HISTORY_DIR
-
-
-    us_tickers = set()
-    if market == "US":
-        us_tickers = set(pd.read_csv("data/us_universe.csv", dtype=str)["ticker"])
-
-
-    for path in sorted(history_dir.glob("*.csv")):
-
-        if market == "US" and path.stem not in us_tickers:
-            continue
-
-
-        result = analyze_stock(path, horizon)
-        if result is not None:
-            results.append(result)
-
-    if not results:
-        return pd.DataFrame()
-
-    df = pd.DataFrame(results)
-    latest_date = df["기준일"].max()
-
-    df = df[df["기준일"] == latest_date].copy()
-
-    df = df.sort_values(
-        ["점수", "기간수익률(%)"],
-        ascending=[False, False],
-    )
-
-    return df.reset_index(drop=True)
+    return get_recommendations_with_coverage(choice, market)[0]
 
 
 def run():

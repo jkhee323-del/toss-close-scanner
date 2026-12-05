@@ -3,6 +3,9 @@ from datetime import datetime, timedelta, timezone
 from email.utils import parsedate_to_datetime
 import os
 import re
+import threading
+import time
+import math
 from urllib.parse import urlsplit, parse_qs
 from xml.etree import ElementTree as ET
 
@@ -13,6 +16,39 @@ SEC_CODES = {"NVDA": "0001045810", "MSFT": "0000789019", "TSLA": "0001318605"}
 NAMES = {"005930": "삼성전자", "000660": "SK하이닉스", "005380": "현대차",
          "NVDA": "엔비디아", "MSFT": "마이크로소프트", "TSLA": "테슬라"}
 DART_NAMES = {"005930": {"삼성전자"}, "000660": {"SK하이닉스"}, "005380": {"현대자동차", "현대차"}}
+
+# Process-local cooldown, independent per provider; shared across UI reruns.
+_LOCK = threading.Lock()
+_BLOCKED_UNTIL = {}
+_MIN_COOLDOWN = 1800.0
+
+
+def _cooldown(response):
+    value = response.headers.get("Retry-After", "")
+    try:
+        seconds = float(value)
+    except (ValueError, TypeError):
+        try:
+            seconds = (parsedate_to_datetime(value) - datetime.now(timezone.utc)).total_seconds()
+        except (ValueError, TypeError, OverflowError):
+            seconds = 0
+    return max(_MIN_COOLDOWN, seconds) if math.isfinite(seconds) else _MIN_COOLDOWN
+
+
+def _request_filing(market, code, agent):
+    with _LOCK:
+        if time.monotonic() < _BLOCKED_UNTIL.get(market, 0):
+            return None
+        if market == "KR":
+            response = requests.get("https://dart.fss.or.kr/api/companyRSS.xml",
+                                    params={"crpCd": code}, timeout=(5, 15))
+        else:
+            response = requests.get(f"https://data.sec.gov/submissions/CIK{code}.json",
+                                    headers={"User-Agent": agent}, timeout=(5, 15))
+        if response.status_code in (403, 429):
+            _BLOCKED_UNTIL[market] = time.monotonic() + _cooldown(response)
+        return response
+
 
 
 def parse_dart(xml: bytes, symbol: str, now: datetime, days: int) -> list[dict]:
@@ -85,13 +121,8 @@ def fetch_disclosures(market: str, days: int = 7) -> dict:
             status = "not_configured"
         else:
             try:
-                if market == "KR":
-                    response = requests.get("https://dart.fss.or.kr/api/companyRSS.xml",
-                                            params={"crpCd": code}, timeout=(5, 15))
-                else:
-                    response = requests.get(f"https://data.sec.gov/submissions/CIK{code}.json",
-                                            headers={"User-Agent": agent}, timeout=(5, 15))
-                if response.status_code == 429:
+                response = _request_filing(market, code, agent)
+                if response is None or response.status_code == 429:
                     blocked, status = True, "rate_limited"
                 elif response.status_code == 403:
                     blocked, status = True, "unavailable"

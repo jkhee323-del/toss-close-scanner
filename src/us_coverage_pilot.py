@@ -16,13 +16,44 @@ from .market_freshness import estimated_last_completed_session
 from .price_history import normalize_yahoo_chart
 
 
+# Roster labels are a conservative local filter, not an official security master.
+_EQUITY_LABEL = re.compile(
+    r"(?:(?:class\s+[a-z0-9]+\s+)?(?:common stock|common shares|ordinary shares)"
+    r"|american depositary (?:shares|receipts))(?:\s*\([^)]*\))?", re.I)
+_OTHER_LABEL = re.compile(
+    r"\b(?:warrants?|units?|rights?|notes?|bonds?|debentures?|preferred|preference|fund|etf)\b", re.I)
+
+
+def classify_missing(root: Path) -> dict[str, list[str]]:
+    roster = pd.read_csv(root / "us_universe.csv", dtype=str)
+    if not {"ticker", "name", "country"}.issubset(roster.columns):
+        raise ValueError("Roster must include ticker, name and country")
+    if roster["ticker"].isna().any() or roster["ticker"].duplicated().any():
+        raise ValueError("Missing or duplicate ticker")
+    groups = {"equity_label": [], "other_label": [], "unclassified": []}
+    for row in roster.itertuples(index=False):
+        symbol = str(row.ticker)
+        if not re.fullmatch(r"[A-Z0-9][A-Z0-9.\-]{0,11}", symbol):
+            groups["unclassified"].append(symbol)
+            continue
+        if (root / "global_history" / (symbol + ".csv")).is_file():
+            continue
+        name = str(row.name)
+        suffix = name.rsplit(" - ", 1)[-1] if " - " in name else ""
+        status = "unclassified"
+        if row.country == "미국" and suffix:
+            if _OTHER_LABEL.search(suffix):
+                status = "other_label"
+            elif _EQUITY_LABEL.fullmatch(suffix):
+                status = "equity_label"
+        groups[status].append(symbol)
+    return {key: sorted(value) for key, value in groups.items()}
+
+
 def missing_symbols(root: Path, limit: int) -> list[str]:
     if not 1 <= limit <= 12:
         raise ValueError("Pilot limit must be 1-12")
-    roster = pd.read_csv(root / "us_universe.csv", dtype=str)
-    symbols = sorted(set(roster["ticker"].dropna()))
-    missing = [s for s in symbols if re.fullmatch(r"[A-Z0-9][A-Z0-9.\-]{0,11}", s)
-               and not (root / "global_history" / (s + ".csv")).exists()]
+    missing = classify_missing(root)["equity_label"]
     n = min(limit, len(missing))
     return [missing[i * len(missing) // n] for i in range(n)] if n else []
 
@@ -49,6 +80,7 @@ def download(symbol):
 
 
 def pilot(root: Path, limit=12, fetch=download, *, now=None, delay=1.0):
+    groups = classify_missing(root)
     chosen = missing_symbols(root, limit)
     _, before = get_recommendations_with_coverage("4", "US", data_dir=root)
     # Compare against the same observed cached ranking date; weekday estimate
@@ -90,7 +122,8 @@ def pilot(root: Path, limit=12, fetch=download, *, now=None, delay=1.0):
         if after["ranked"] - before["ranked"] != added:
             raise RuntimeError("Coverage did not reconcile")
     return {"session": session.date().isoformat(), "roster": before["universe_size"],
-            "missing_before": before["missing_history"], "planned": len(chosen),
+            "missing_before": before["missing_history"], "missing_label_counts": {k: len(v) for k, v in groups.items()},
+            "planned": len(chosen),
             "attempted": len(records), "eligible": added, "ranked_before": before["ranked"],
             "ranked_after_temporary": after["ranked"], "records": records,
             "production_price_files_written": 0}

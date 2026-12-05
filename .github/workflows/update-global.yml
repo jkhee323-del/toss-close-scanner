@@ -6,7 +6,7 @@ on:
     paths:
       - ".github/workflows/update-global.yml"
   schedule:
-    # 08:10 KST, Monday-Friday (23:10 UTC on the previous UTC date).
+    # 08:10 KST Tuesday-Saturday (23:10 UTC Monday-Friday).
     # This is after the U.S. regular session close in both DST and standard time.
     - cron: "10 23 * * 1-5"
   workflow_dispatch:
@@ -20,6 +20,7 @@ concurrency:
 
 jobs:
   update:
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:

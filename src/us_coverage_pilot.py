@@ -50,10 +50,11 @@ def classify_missing(root: Path) -> dict[str, list[str]]:
     return {key: sorted(value) for key, value in groups.items()}
 
 
-def missing_symbols(root: Path, limit: int) -> list[str]:
+def missing_symbols(root: Path, limit: int, exclude=()) -> list[str]:
     if not 1 <= limit <= 12:
         raise ValueError("Pilot limit must be 1-12")
-    missing = classify_missing(root)["equity_label"]
+    excluded = set(exclude)
+    missing = [symbol for symbol in classify_missing(root)["equity_label"] if symbol not in excluded]
     n = min(limit, len(missing))
     return [missing[i * len(missing) // n] for i in range(n)] if n else []
 
@@ -79,9 +80,10 @@ def download(symbol):
                        progress=False, threads=False, timeout=12, multi_level_index=True)
 
 
-def pilot(root: Path, limit=12, fetch=download, *, now=None, delay=1.0):
+def pilot(root: Path, limit=12, fetch=download, *, now=None, delay=1.0, exclude=()):
     groups = classify_missing(root)
-    chosen = missing_symbols(root, limit)
+    excluded = sorted(set(exclude))
+    chosen = missing_symbols(root, limit, excluded)
     _, before = get_recommendations_with_coverage("4", "US", data_dir=root)
     # Compare against the same observed cached ranking date; weekday estimate
     # is merely a conservative upper cutoff, not an exchange calendar proof.
@@ -123,7 +125,7 @@ def pilot(root: Path, limit=12, fetch=download, *, now=None, delay=1.0):
             raise RuntimeError("Coverage did not reconcile")
     return {"session": session.date().isoformat(), "roster": before["universe_size"],
             "missing_before": before["missing_history"], "missing_label_counts": {k: len(v) for k, v in groups.items()},
-            "planned": len(chosen),
+            "excluded_prior_symbols": excluded, "planned_symbols": chosen, "planned": len(chosen),
             "attempted": len(records), "eligible": added, "ranked_before": before["ranked"],
             "ranked_after_temporary": after["ranked"], "records": records,
             "production_price_files_written": 0}
@@ -133,8 +135,9 @@ def main():
     p = argparse.ArgumentParser()
     p.add_argument("--root", type=Path, required=True)
     p.add_argument("--limit", type=int, default=12)
+    p.add_argument("--exclude", nargs="*", default=[], help="Prior attempted tickers to omit from this bounded pilot")
     a = p.parse_args()
-    print("US coverage pilot:", json.dumps(pilot(a.root, a.limit), ensure_ascii=False))
+    print("US coverage pilot:", json.dumps(pilot(a.root, a.limit, exclude=a.exclude), ensure_ascii=False))
 
 
 if __name__ == "__main__":

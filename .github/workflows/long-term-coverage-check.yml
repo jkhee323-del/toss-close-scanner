@@ -1,0 +1,62 @@
+name: Long-term coverage and UI verification
+on:
+  pull_request:
+    branches: [kr-refresh-diagnostic-20261205]
+    types: [opened, synchronize, reopened]
+permissions:
+  contents: read
+jobs:
+  verify:
+    if: github.head_ref == 'long-term-coverage-ui-20261205'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: b440d70f68a927548b0df088927b28b2df9d1d75
+          path: latest-main
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+          cache: pip
+      - run: python -m pip install -r requirements.txt pytest
+      - name: Full regression and smoke
+        run: |
+          python -m pytest tests/ -q
+          python -m src.production_smoke
+      - name: Check both market coverage totals on pinned production cache
+        run: |
+          python - <<'PY'
+          from src.long_term_scanner import get_recommendations_with_coverage
+          for market in ("KR", "US"):
+              for horizon in ("1", "2", "3", "4"):
+                  ranked, out = get_recommendations_with_coverage(horizon, market, data_dir="latest-main/data")
+                  assert len(ranked) == out["ranked"] > 0
+                  assert out["ranked"] + out["older_eligible"] + out["ineligible"] + out["missing_history"] == out["universe_size"]
+                  assert ranked["기준일"].nunique() == 1
+                  print("Coverage:", {k: v for k, v in out.items() if k != "excluded"})
+          PY
+          test -z "$(git -C latest-main status --porcelain -- data)"
+      - name: Verify actual page renders coverage before rankings
+        run: |
+          python - <<'PY'
+          from streamlit.testing.v1 import AppTest
+          app = AppTest.from_file("app.py", default_timeout=120)
+          app.switch_page("pages/1_중장기 투자.py").run()
+          assert not app.exception
+          app.button[0].click().run()
+          assert not app.exception
+          assert any("분석 대상 범위:" in c.value for c in app.caption)
+          assert any("분석 제외" in c.value for c in app.warning)
+          assert app.dataframe
+          app.radio[0].set_value("🇺🇸 미국").run()
+          assert not app.exception, [x.message for x in app.exception]
+          assert any("분석 대상 범위:" in c.value for c in app.caption)
+          assert any("파일 없음" in c.value for c in app.warning)
+          assert app.dataframe
+          print("Long-term coverage page rendering passed for both markets")
+          PY

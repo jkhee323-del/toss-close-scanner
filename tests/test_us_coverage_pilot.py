@@ -1,6 +1,6 @@
 import pandas as pd
 import pytest
-from src.us_coverage_pilot import missing_symbols, validate_pilot, pilot, classify_missing
+from src.us_coverage_pilot import missing_symbols, validate_pilot, pilot, classify_missing, select_reviewed_symbols
 
 
 def raw(symbol, days=260):
@@ -59,3 +59,37 @@ def test_duplicate_roster_is_not_silently_accepted(tmp_path):
                   "country": ["미국"] * 2}).to_csv(tmp_path / "us_universe.csv", index=False)
     with pytest.raises(ValueError, match="duplicate"):
         classify_missing(tmp_path)
+
+
+def test_explicit_reviewed_selection_stays_bounded_and_eligible(tmp_path):
+    history = tmp_path / "global_history"
+    history.mkdir()
+    symbols = [f"US{i:02}" for i in range(25)]
+    pd.DataFrame({"ticker": symbols + ["NOTE", "AAPL"],
+                  "name": [s + " - Common Stock" for s in symbols] +
+                          ["Issuer - Senior Notes", "Apple - Common Stock"],
+                  "country": ["미국"] * 27}).to_csv(tmp_path / "us_universe.csv", index=False)
+    (history / "AAPL.csv").touch()
+    assert select_reviewed_symbols(tmp_path, symbols[:22]) == symbols[:22]
+    for bad in ([], symbols, ["US00", "US00"], ["NOTE"], ["AAPL"], ["UNKNOWN"]):
+        with pytest.raises(ValueError):
+            select_reviewed_symbols(tmp_path, bad)
+
+
+def test_reviewed_pilot_combines_symbols_in_one_temporary_cache(tmp_path):
+    history = tmp_path / "global_history"
+    history.mkdir()
+    symbols = ["AAPL", "MSFT", "NVDA", "TSLA"]
+    pd.DataFrame({"ticker": symbols, "name": [s + " - Common Stock" for s in symbols],
+                  "country": ["미국"] * len(symbols)}).to_csv(tmp_path / "us_universe.csv", index=False)
+    validate_pilot(raw("AAPL"), "AAPL", pd.Timestamp("2026-12-04")).to_csv(history / "AAPL.csv", index=False)
+    before = {p.name: p.read_bytes() for p in history.glob("*.csv")}
+    out = pilot(tmp_path, fetch=raw, now=pd.Timestamp("2026-12-05T12:00:00Z"),
+                delay=0, reviewed_symbols=["NVDA", "MSFT"])
+    assert out["selection_mode"] == "reviewed"
+    assert out["planned_symbols"] == ["NVDA", "MSFT"]
+    assert out["eligible"] == 2 and out["ranked_after_temporary"] == 3
+    assert out["production_price_files_written"] == 0
+    assert before == {p.name: p.read_bytes() for p in history.glob("*.csv")}
+    with pytest.raises(ValueError):
+        pilot(tmp_path, fetch=raw, exclude=["TSLA"], reviewed_symbols=["MSFT"])

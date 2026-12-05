@@ -26,6 +26,9 @@ def test_selection_only_missing_bounded_safe_symbols(tmp_path):
                   "country": ["미국"] * 7}).to_csv(tmp_path / "us_universe.csv", index=False)
     (tmp_path / "global_history/AAPL.csv").touch()
     assert missing_symbols(tmp_path, 12) == ["MSFT", "NVDA"]
+    assert missing_symbols(tmp_path, 12, ["MSFT", "MSFT"]) == ["NVDA"]
+    assert missing_symbols(tmp_path, 12, ["MSFT", "NVDA"]) == []
+    assert missing_symbols(tmp_path, 12, ["unknown"]) == ["MSFT", "NVDA"]
     assert classify_missing(tmp_path) == {"equity_label": ["MSFT", "NVDA"],
         "other_label": ["NOTE", "UNIT"], "unclassified": ["../bad", "UNKNOWN"]}
     with pytest.raises(ValueError):

@@ -55,3 +55,44 @@ def test_watchdog_never_treats_future_session_as_completed(tmp_path, monkeypatch
     out = watchdog.probe(tmp_path, cutoff=days[-2])
     assert not out["needs_refresh"]
     assert out["provider_latest"] == days[-2].date().isoformat()
+
+
+def test_watchdog_retries_partial_universe_even_when_reference_current(tmp_path, monkeypatch):
+    cached, live, days = _files(tmp_path)
+    for symbol in watchdog.REFERENCE_SYMBOLS:
+        live.to_csv(tmp_path / f"{symbol}.csv", index=False)
+    stale = tmp_path / "000155.csv"
+    cached.to_csv(stale, index=False)
+    before = stale.read_bytes()
+    monkeypatch.setattr(watchdog, "fetch_naver_ohlcv", lambda *args: live.copy())
+    out = watchdog.probe(tmp_path, cutoff=days[-1])
+    assert out["reference_agreement"]
+    assert not out["reference_needs_refresh"]
+    assert out["partial_refresh_needed"] and out["needs_refresh"]
+    assert out["session_coverage"]["counts"] == {"current": 2, "stale": 1, "future": 0, "invalid": 0}
+    assert out["session_coverage"]["symbols"]["stale"] == ["000155"]
+    assert not out["session_coverage"]["complete"]
+    assert stale.read_bytes() == before
+
+
+def test_disagreeing_references_do_not_infer_universe_session(tmp_path, monkeypatch):
+    cached, live, days = _files(tmp_path)
+    cached.to_csv(tmp_path / "000155.csv", index=False)
+    monkeypatch.setattr(watchdog, "fetch_naver_ohlcv",
+                        lambda symbol, *args: live.copy() if symbol == "005930" else cached.copy())
+    out = watchdog.probe(tmp_path, cutoff=days[-1])
+    assert not out["reference_agreement"]
+    assert out["session_coverage"] is None
+    assert not out["partial_refresh_needed"]
+
+
+def test_coverage_reports_future_invalid_and_stale_without_editing(tmp_path):
+    cached, live, days = _files(tmp_path)
+    live.to_csv(tmp_path / "current.csv", index=False)
+    _bars(days.append(pd.DatetimeIndex([days[-1] + pd.offsets.BDay(1)]))).to_csv(tmp_path / "future.csv", index=False)
+    (tmp_path / "invalid.csv").write_text("date\ninvalid\n", encoding="utf-8")
+    before = {p.name: p.read_bytes() for p in tmp_path.glob("*.csv")}
+    out = watchdog.audit_session_coverage(tmp_path, days[-1])
+    assert out["counts"] == {"current": 1, "stale": 2, "future": 1, "invalid": 1}
+    assert not out["complete"]
+    assert before == {p.name: p.read_bytes() for p in tmp_path.glob("*.csv")}

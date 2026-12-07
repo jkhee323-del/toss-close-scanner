@@ -1,0 +1,44 @@
+name: KR coverage recovery verification
+on:
+  pull_request:
+    branches: [integration-preview-20261203]
+    types: [opened, synchronize, reopened]
+permissions:
+  contents: read
+jobs:
+  verify:
+    if: github.head_ref == 'kr-coverage-recovery-20261205'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+          cache: pip
+      - run: python -m pip install -r requirements.txt pytest
+      - name: Full regression and scanner check
+        run: |
+          python -m pytest tests/ -q
+          python -m src.production_smoke
+      - name: Historical cache and ranking coverage (read-only)
+        run: |
+          python - <<'PY'
+          import json
+          from pathlib import Path
+          import pandas as pd
+          from src.kr_refresh_watchdog import audit_session_coverage
+          from src.long_term_scanner import analyze_stock
+          root = Path("data/history")
+          target = pd.read_csv(root / "005930.csv")["date"].iloc[-1]
+          out = audit_session_coverage(root, pd.Timestamp(target))
+          scores = [x for p in sorted(root.glob("*.csv")) if (x := analyze_stock(p, 240)) is not None]
+          dates = pd.Series([x["기준일"] for x in scores], dtype=str).value_counts().sort_index().to_dict()
+          print("Historical cached dates only:", json.dumps(out["counts"], ensure_ascii=False))
+          print("Technical ranking eligible by date:", json.dumps(dates, ensure_ascii=False))
+          print("Snapshot reference date:", target)
+          PY
+      - name: Verify live reference session and partial coverage (no writes)
+        run: python -m src.kr_refresh_watchdog

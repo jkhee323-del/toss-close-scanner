@@ -1,4 +1,6 @@
 """KR watchdog must verify newer price dates without mutating saved caches."""
+import json
+
 import pandas as pd
 import pytest
 from src import kr_refresh_watchdog as watchdog
@@ -96,3 +98,32 @@ def test_coverage_reports_future_invalid_and_stale_without_editing(tmp_path):
     assert out["counts"] == {"current": 1, "stale": 2, "future": 1, "invalid": 1}
     assert not out["complete"]
     assert before == {p.name: p.read_bytes() for p in tmp_path.glob("*.csv")}
+
+
+@pytest.mark.parametrize("delta, universe, code", [(1, 2, 1), (0, 3, 1), (0, 2, 0)])
+def test_explicit_session_audit_is_offline_and_fails_closed(tmp_path, monkeypatch, capsys, delta, universe, code):
+    _, _, days = _files(tmp_path)
+    def no_provider(*args, **kwargs):
+        pytest.fail("exact-date audit must not call the live reference provider")
+    monkeypatch.setattr(watchdog, "fetch_naver_ohlcv", no_provider)
+    before = {p.name: p.read_bytes() for p in tmp_path.glob("*.csv")}
+    session = (days[-2] + pd.offsets.BDay(delta)).date().isoformat()
+    assert watchdog.main(["--root", str(tmp_path), "--audit-session", session,
+                          "--expected-symbol-count", str(universe)]) == code
+    result = json.loads(capsys.readouterr().out)
+    assert result["date_coverage_complete"] == (code == 0)
+    assert result["counts"]["current"] == (0 if delta else 2)
+    assert result["cache_files"] == 2
+    assert before == {p.name: p.read_bytes() for p in tmp_path.glob("*.csv")}
+
+
+@pytest.mark.parametrize("args", [
+    ["--audit-session", "2026-11-20", "--refresh-if-needed"],
+    ["--audit-session", "2026-11-20"],
+    ["--audit-session", "20261120", "--expected-symbol-count", "2"],
+    ["--expected-symbol-count", "2"],
+])
+def test_explicit_session_audit_rejects_unsafe_or_incomplete_arguments(args):
+    with pytest.raises(SystemExit) as error:
+        watchdog.main(args)
+    assert error.value.code == 2

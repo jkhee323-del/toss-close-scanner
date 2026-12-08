@@ -1,8 +1,8 @@
 """Offline preflight for an independently approved, private US cache bundle.
 
 This command never installs files, fetches data, grants data rights, or enables
-publication. Obtain the approved manifest digest and confirmed exchange session
-from an authorized reviewer, not from the unreviewed bundle itself.
+publication. An authorized reviewer must supply both the approved manifest
+and independent regular-session calendar digests.
 """
 from __future__ import annotations
 
@@ -66,8 +66,23 @@ def _reviewed(root: Path, symbols: list[str]) -> list[str]:
     return symbols
 
 
+def _session_window(path: Path, digest: str, session: str) -> list[str]:
+    if not re.fullmatch(r"[0-9a-f]{64}", digest):
+        raise ValueError("An independently approved session calendar SHA-256 is required")
+    raw = _read_bounded(path, 64_000)
+    if sha256(raw).hexdigest() != digest:
+        raise ValueError("Session calendar differs from the approved digest")
+    dates = raw.decode("utf-8").splitlines()
+    if any(date.fromisoformat(day).isoformat() != day for day in dates):
+        raise ValueError("Session calendar must use canonical YYYY-MM-DD dates")
+    if len(dates) < 241 or dates[-1] != session or any(a >= b for a, b in zip(dates, dates[1:])):
+        raise ValueError("Session calendar must contain at least 241 unique ascending dates ending on the confirmed session")
+    return dates
+
+
 def preflight(root: Path, bundle: Path, approved_manifest_sha256: str,
-              session: str, reviewed_symbols: list[str]) -> dict:
+              session: str, reviewed_symbols: list[str], *, session_calendar: Path,
+              approved_calendar_sha256: str) -> dict:
     if not re.fullmatch(r"[0-9a-f]{64}", approved_manifest_sha256):
         raise ValueError("An independently approved manifest SHA-256 is required")
     if date.fromisoformat(session).isoformat() != session:
@@ -77,6 +92,9 @@ def preflight(root: Path, bundle: Path, approved_manifest_sha256: str,
         raise ValueError("Baseline global_history directory missing")
     if bundle == root or root in bundle.parents or bundle in root.parents:
         raise ValueError("Bundle and baseline must be separate directories")
+    if session_calendar.resolve().is_relative_to(bundle):
+        raise ValueError("Session calendar must be independent of the vendor bundle")
+    expected_dates = _session_window(session_calendar, approved_calendar_sha256, session)
     manifest_bytes = _read_bounded(bundle / "manifest.json", 32_768)
     if sha256(manifest_bytes).hexdigest() != approved_manifest_sha256:
         raise ValueError("Manifest differs from the approved digest")
@@ -116,10 +134,14 @@ def preflight(root: Path, bundle: Path, approved_manifest_sha256: str,
             raise ValueError(f"{symbol}: {issue}")
         if len(frame) < 241 or frame["date"].iloc[-1] != session:
             raise ValueError(f"{symbol}: insufficient history or last date mismatch")
-        if analyze_stock(Path(filename), 240, history_frame=frame) is None:
+        window = frame.loc[frame["date"] >= expected_dates[0]]
+        if window["date"].tolist() != expected_dates:
+            raise ValueError(f"{symbol}: missing or unexpected dates in the approved session window")
+        if analyze_stock(Path(filename), 240, history_frame=window) is None:
             raise ValueError(f"{symbol}: scanner rejected history")
         results.append({"symbol": symbol, "rows": len(frame)})
     return {"session": session, "validated": results, "files_written": 0,
+            "checked_window_start": expected_dates[0], "checked_session_count": len(expected_dates),
             "public_display_authorized_by_preflight": False}
 
 
@@ -130,9 +152,12 @@ def main(argv: list[str] | None = None) -> None:
     p.add_argument("--approved-manifest-sha256", required=True)
     p.add_argument("--session", required=True)
     p.add_argument("--reviewed-symbols", nargs="+", required=True)
+    p.add_argument("--session-calendar", type=Path, required=True)
+    p.add_argument("--approved-calendar-sha256", required=True)
     a = p.parse_args(argv)
     print(json.dumps(preflight(a.root, a.bundle, a.approved_manifest_sha256,
-                               a.session, a.reviewed_symbols), ensure_ascii=False))
+                               a.session, a.reviewed_symbols, session_calendar=a.session_calendar,
+                               approved_calendar_sha256=a.approved_calendar_sha256), ensure_ascii=False))
 
 
 if __name__ == "__main__":

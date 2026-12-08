@@ -36,13 +36,22 @@ def _digest(bundle, manifest):
     return sha256(payload).hexdigest()
 
 
+def _calendar(root, frame):
+    path = root.parent / "calendar.txt"
+    path.write_text("".join(d.date().isoformat() + "\n" for d in frame["date"]), encoding="utf-8")
+    return path, sha256(path.read_bytes()).hexdigest()
+
+
 def test_cli_preflights_all_approved_files_without_writes(setup_bundle, capsys):
-    root, bundle, manifest, _ = setup_bundle
+    root, bundle, manifest, frame = setup_bundle
+    calendar, cal_digest = _calendar(root, frame)
     digest = _digest(bundle, manifest)
     main(["--root", str(root), "--bundle", str(bundle), "--session", SESSION,
-          "--approved-manifest-sha256", digest, "--reviewed-symbols", *SYMBOLS])
+          "--approved-manifest-sha256", digest, "--reviewed-symbols", *SYMBOLS,
+          "--session-calendar", str(calendar), "--approved-calendar-sha256", cal_digest])
     out = json.loads(capsys.readouterr().out)
     assert out["validated"] == [{"symbol": symbol, "rows": 260} for symbol in SYMBOLS]
+    assert out["checked_session_count"] == 260
     assert out["files_written"] == 0 and not out["public_display_authorized_by_preflight"]
     assert not list((root / "global_history").iterdir())
 
@@ -57,6 +66,7 @@ def test_cli_preflights_all_approved_files_without_writes(setup_bundle, capsys):
 ])
 def test_rejects_invalid_or_unapproved_bundle_as_a_whole(setup_bundle, fault, message):
     root, bundle, manifest, frame = setup_bundle
+    calendar, cal_digest = _calendar(root, frame)
     f = bundle / "BETA.csv"
     if fault in {"stale", "future", "price", "infinite"}:
         if fault == "stale":
@@ -87,5 +97,35 @@ def test_rejects_invalid_or_unapproved_bundle_as_a_whole(setup_bundle, fault, me
     reviewed = SYMBOLS[:1] if fault == "missing" else SYMBOLS
     before = {p.name: p.read_bytes() for p in (root / "global_history").iterdir()}
     with pytest.raises(ValueError, match=message):
-        preflight(root, bundle, digest, SESSION, reviewed)
+        preflight(root, bundle, digest, SESSION, reviewed, session_calendar=calendar,
+                  approved_calendar_sha256=cal_digest)
     assert before == {p.name: p.read_bytes() for p in (root / "global_history").iterdir()}
+
+@pytest.mark.parametrize("fault, message", [
+    ("substituted", "missing or unexpected dates"), ("deleted", "missing or unexpected dates"),
+    ("unapproved_calendar", "calendar differs from"), ("duplicate_calendar", "unique ascending dates"),
+    ("calendar_in_bundle", "independent of the vendor bundle"),
+])
+def test_requires_complete_sessions_from_independent_calendar(setup_bundle, fault, message):
+    root, bundle, manifest, frame = setup_bundle
+    calendar, cal_digest = _calendar(root, frame)
+    if fault == "substituted":
+        monday = pd.Timestamp("2026-11-09")
+        frame.loc[frame["date"] == monday, "date"] = pd.Timestamp("2026-11-07")
+        frame.sort_values("date").to_csv(bundle / "BETA.csv", index=False)
+    if fault == "deleted":
+        frame.drop(index=10).to_csv(bundle / "BETA.csv", index=False)
+    if fault == "unapproved_calendar":
+        cal_digest = "0" * 64
+    if fault == "duplicate_calendar":
+        rows = calendar.read_text().splitlines()
+        rows[10] = rows[9]
+        calendar.write_text("\n".join(rows) + "\n", encoding="utf-8")
+        cal_digest = sha256(calendar.read_bytes()).hexdigest()
+    if fault == "calendar_in_bundle":
+        calendar = calendar.rename(bundle / calendar.name)
+    digest = _digest(bundle, manifest)
+    with pytest.raises(ValueError, match=message):
+        preflight(root, bundle, digest, SESSION, SYMBOLS, session_calendar=calendar,
+                  approved_calendar_sha256=cal_digest)
+    assert not list((root / "global_history").iterdir())

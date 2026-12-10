@@ -87,3 +87,25 @@ def test_new_research_pages_registered_and_available_offline(entrypoint):
     # Offline evidence must not silently become news or financial growth.
     values = [metric.value for metric in app.metric]
     assert values[1:] == ["0", "0", "0"]
+
+
+def test_experimental_cvd_labels_partial_capture_on_scanner_entrypoint(tmp_path, monkeypatch):
+    # Synthetic, side-labelled executions, intentionally starting mid-session.
+    path = tmp_path / "cvd-005930.csv"
+    rows = pd.DataFrame({
+        "timestamp": ["2026-12-04T13:00:00+09:00", "2026-12-04T13:00:01+09:00"],
+        "volume": [5, 4], "price": [100, 101], "aggressor_side": ["buy", "sell"],
+        "accumulated_volume": [35, 39], "symbol": ["005930"] * 2,
+        "source": ["KIS_KRX_H0STCNT0"] * 2,
+    })
+    rows.to_csv(path, index=False)
+    original = path.read_bytes()
+    monkeypatch.setenv("KIS_CVD_CAPTURE_DIR", str(tmp_path))
+    app = AppTest.from_file(str(ROOT / "app.py"), default_timeout=120)
+    app.query_params.update({"m": "kr", "sym": "005930"})
+    app.run()
+    assert_healthy(app)
+    assert any("30주" in x.value and "장 종료까지" in x.value for x in app.caption)
+    value = next(x.value for x in app.metric if x.label == "파일 범위 마지막 CVD(수량)")
+    assert value == "1"
+    assert path.read_bytes() == original

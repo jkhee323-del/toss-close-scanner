@@ -8,18 +8,20 @@ from __future__ import annotations
 
 import argparse
 import json
-import os
 import time
 from pathlib import Path
 
 import numpy as np
 import pandas as pd
 
-from .auto_update import _normalize_kr
 from .data_quality_triage import NEEDED, diagnose_file
 from .kr_naver_provider import fetch_naver_review_window
 
 FIELDS = ["open", "high", "low", "close", "volume"]
+KRX_SOURCE_UNVERIFIED = (
+    "No authorized, independently verified KRX regular-session history source is configured. "
+    "The pykrx adjusted route can use NAVER and cannot confirm an official KRX bar."
+)
 
 
 def _bar_json(row: pd.Series) -> str:
@@ -131,12 +133,8 @@ def vendor_is_trustworthy(vendor: pd.DataFrame) -> bool:
 
 
 def fetch_kr_vendor(symbol: str, first_bad: pd.Timestamp, last_bad: pd.Timestamp) -> pd.DataFrame:
-    if not (os.getenv("KRX_ID") and os.getenv("KRX_PW")):
-        raise PermissionError("KRX_ID and KRX_PW secrets are required for archived KRX price checks")
-    from pykrx import stock
-    start = (first_bad - pd.Timedelta(days=12)).strftime("%Y%m%d")
-    end = (last_bad + pd.Timedelta(days=12)).strftime("%Y%m%d")
-    return _normalize_kr(stock.get_market_ohlcv_by_date(start, end, symbol))
+    """Do not substitute a third-party feed for official exchange records."""
+    raise PermissionError(KRX_SOURCE_UNVERIFIED)
 
 
 def audit(
@@ -158,15 +156,14 @@ def audit(
         if max_symbols <= 0:
             raise ValueError("max_symbols must be positive")
         paths = paths[:max_symbols]
-    # The current pykrx historical endpoint can return zero-filled prices when
-    # KRX login is unavailable. Do not contact it or mislabel these as vendor
-    # confirmation until authorized credentials have been configured.
-    if fetcher is fetch_kr_vendor and not (os.getenv("KRX_ID") and os.getenv("KRX_PW")):
+    # The presence of credentials is not evidence of the vendor's identity,
+    # venue, or session basis. The built-in official route stays offline.
+    if fetcher is fetch_kr_vendor:
         return pd.DataFrame([
-            {"symbol": path.stem, "date": "", "status": "krx_credentials_missing",
-             "error": "Set authorized KRX_ID and KRX_PW as GitHub Actions secrets"}
+            {"symbol": path.stem, "date": "", "status": "krx_source_unverified",
+             "error": KRX_SOURCE_UNVERIFIED}
             for path in paths
-        ])
+        ], columns=["symbol", "date", "status", "error"])
     results = []
     for i, path in enumerate(paths, 1):
         symbol = path.stem
@@ -188,7 +185,7 @@ def audit(
                     "last_bad_date": str(days.max().date()),
                     "affected_rows": int(invalid.sum()),
                     "status": "vendor_unavailable_or_untrusted",
-                    "error": "No sufficiently valid independent KRX bars; authentication or provider may be unavailable",
+                    "error": "No sufficiently valid comparison bars from the selected provider",
                 })
                 continue
             results.extend(compare_history(symbol, original, provider))
@@ -224,6 +221,8 @@ def main() -> None:
         "vendor_valid_pending_manual_approval",
         "price_basis_review_required",
     ]).sum()
+    if not confirmed and args.provider == "krx":
+        raise SystemExit(f"BLOCKED: {KRX_SOURCE_UNVERIFIED}")
     if not confirmed:
         raise SystemExit(
             f"BLOCKED: {args.provider.upper()} provided no valid replacement candidates. "

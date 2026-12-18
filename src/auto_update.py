@@ -28,6 +28,11 @@ KR_HISTORY = DATA / "history"
 GLOBAL_HISTORY = DATA / "global_history"
 GLOBAL_CACHE = DATA / "global_candidates.csv"
 
+# Track execution routes, not the venue, session, or adjustment basis of returned prices.
+_KR_PRIMARY_ROUTE = "pykrx default OHLCV route"
+_KR_FALLBACK_ROUTE = "FinanceDataReader NAVER route"
+_KR_PRICE_SCOPE = "venue/session unverified"
+
 
 def _normalize_kr(raw: pd.DataFrame) -> pd.DataFrame:
     if raw is None or raw.empty:
@@ -43,7 +48,7 @@ def _normalize_kr(raw: pd.DataFrame) -> pd.DataFrame:
 
 
 def _latest_complete_kr_date(now: pd.Timestamp | None = None) -> pd.Timestamp:
-    """KRX daily bars are final only after the closing session settles."""
+    """Apply the calendar cutoff; this does not certify the provider's session scope."""
     local_now = pd.Timestamp.now(tz="Asia/Seoul") if now is None else pd.Timestamp(now)
     if local_now.tzinfo is None:
         local_now = local_now.tz_localize("Asia/Seoul")
@@ -56,7 +61,7 @@ def _latest_complete_kr_date(now: pd.Timestamp | None = None) -> pd.Timestamp:
 
 
 def update_korea() -> None:
-    """Incrementally append the latest KRX trading days to every stored symbol."""
+    """Append Korean daily candidates that pass the existing date and overlap checks."""
     KR_HISTORY.mkdir(parents=True, exist_ok=True)
     paths = sorted(KR_HISTORY.glob("*.csv"))
     if not paths:
@@ -82,17 +87,17 @@ def update_korea() -> None:
             # accepting any update. Append new sessions only; do not overwrite
             # stored historical adjustments using unaudited vendor revisions.
             start_day = last - pd.Timedelta(days=21)
-            source = "KRX"
+            source = _KR_PRIMARY_ROUTE
             try:
                 raw = stock.get_market_ohlcv_by_date(
                     start_day.strftime("%Y%m%d"), end.strftime("%Y%m%d"), symbol
                 )
                 candidate = _normalize_kr(raw)
                 additions = verified_new_candles(old, candidate, cutoff)
-            except Exception as krx_error:
-                # Authorized-independent NAVER source when KRX login is absent.
-                # No data is accepted without price-basis overlap verification.
-                source = "NAVER"
+            except Exception as primary_error:
+                # Both routes can depend on NAVER and are not mutually independent.
+                # Cache overlap does not establish venue or regular-session prices.
+                source = _KR_FALLBACK_ROUTE
                 try:
                     candidate = fetch_naver_ohlcv(
                         symbol, start_day.date().isoformat(), end.date().isoformat()
@@ -100,8 +105,8 @@ def update_korea() -> None:
                     additions = verified_new_candles(old, candidate, cutoff)
                 except Exception as alt_error:
                     raise RuntimeError(
-                        f"KRX unavailable ({type(krx_error).__name__}); "
-                        f"NAVER unverified ({type(alt_error).__name__}: {alt_error})"
+                        f"{_KR_PRIMARY_ROUTE} rejected ({type(primary_error).__name__}); "
+                        f"{_KR_FALLBACK_ROUTE} rejected ({type(alt_error).__name__}: {alt_error})"
                     ) from alt_error
             merged = pd.concat([old, additions], ignore_index=True) if not additions.empty else old
             merged["date"] = pd.to_datetime(merged["date"]).dt.tz_localize(None)
@@ -115,7 +120,7 @@ def update_korea() -> None:
             else:
                 merged.to_csv(path, index=False, encoding="utf-8-sig")
                 ok += 1
-                print(f"[{i}/{len(paths)}] {symbol}: {before.date()} -> {after.date()} ({source})")
+                print(f"[{i}/{len(paths)}] {symbol}: {before.date()} -> {after.date()} ({source}; {_KR_PRICE_SCOPE})")
         except Exception as exc:  # noqa: BLE001
             # Provider failure must not preserve a previously cached intraday
             # candle dated beyond the last completed KRX session.
@@ -141,7 +146,7 @@ def update_korea() -> None:
           f"recent_symbols={recent_count}/{len(paths)} ({coverage:.1%})")
     if coverage < 0.70:
         raise RuntimeError(
-            f"KRX provider may be unavailable: only {coverage:.1%} of symbols "
+            f"Korean price routes may be unavailable: only {coverage:.1%} of symbols "
             f"have a session at or after {freshness_floor.date()}"
         )
 

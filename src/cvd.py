@@ -65,6 +65,41 @@ def compute_cvd(
     return frame
 
 
+
+def observed_cvd_scope(computed: pd.DataFrame) -> dict:
+    """Describe the range of an already validated compute_cvd result.
+
+    A provider counter can expose omitted shares before the first captured
+    trade of a date. It cannot certify the last trade or the venue/session
+    definition. A missing counter is not evidence of zero omitted shares.
+    """
+    dates = list(dict.fromkeys(computed["session_date"]))
+    unknown = {"dates": len(dates), "prefix_unobserved_shares": None,
+               "whole_session_verified": False}
+    if not dates or "accumulated_volume" not in computed:
+        return unknown
+    first = computed.drop_duplicates("session_date", keep="first")
+    # Only report whole shares. Do not round ambiguous provider amounts.
+    if (first[["accumulated_volume", "volume"]] % 1 != 0).any().any():
+        return unknown
+    omitted = [int(total) - int(size) for total, size in
+               zip(first["accumulated_volume"], first["volume"])]
+    if any(size < 0 for size in omitted):
+        raise ValueError("Invalid first-trade accumulated volume")
+    return {**unknown, "prefix_unobserved_shares": sum(omitted)}
+
+
+def cvd_scope_caption(computed: pd.DataFrame) -> str:
+    """Korean disclosure for an uploaded/captured signed-trade window."""
+    scope = observed_cvd_scope(computed)
+    missing = scope["prefix_unobserved_shares"]
+    if missing is None:
+        return "파일에 기록된 체결만 집계했습니다. 시작 전 누락과 장 종료까지의 범위는 확인되지 않았습니다."
+    if missing:
+        return f"누적 체결량상 각 거래일 첫 기록 이전의 합계 {missing:,}주가 빠져 있습니다. 장 종료까지의 범위도 확인되지 않았습니다."
+    return "누적 체결량상 각 거래일 첫 기록 이전의 합계는 0주입니다. 장 종료까지 포함됐는지는 확인되지 않았습니다."
+
+
 def cvd_divergence(trades: pd.DataFrame, *, bar_minutes: int = 5) -> pd.DataFrame:
     """Compare the closing trade price and signed volume over adjacent time bars.
 

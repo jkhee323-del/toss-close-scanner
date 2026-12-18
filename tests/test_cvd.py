@@ -185,3 +185,28 @@ def test_collector_file_validation_survives_round_trip(tmp_path, corruption):
         assert result["cvd"].tolist() == [3, 1, 5]
         assert result["price"].tolist() == [90000, 90100, 90200]
         assert result["symbol"].unique().tolist() == ["005930"]
+
+
+@pytest.mark.parametrize("totals, missing, caption", [
+    (None, None, "시작 전 누락"),
+    ([35, 40, 3], 30, "30주"),
+    ([5, 10, 3], 0, "0주"),
+    ([5.5, 10.5, 3], None, "시작 전 누락"),
+])
+def test_observed_scope_distinguishes_missing_prefix_from_unknown_end(totals, missing, caption):
+    from src.cvd import cvd_scope_caption, observed_cvd_scope
+
+    trades = pd.DataFrame({
+        "timestamp": ["2026-11-17T13:00:00+09:00", "2026-11-17T13:00:01+09:00",
+                      "2026-11-18T09:00:00+09:00"],
+        "volume": [5, 5, 3],
+        "aggressor_side": ["buy", "sell", "buy"],
+    })
+    if totals is not None:
+        trades["accumulated_volume"] = totals
+    computed = compute_cvd(trades, reset_each_session=True)
+    assert observed_cvd_scope(computed) == {"dates": 2, "prefix_unobserved_shares": missing,
+                                            "whole_session_verified": False}
+    disclosure = cvd_scope_caption(computed)
+    assert caption in disclosure and "장 종료까지" in disclosure
+    assert computed["cvd"].tolist() == [5, 0, 3]

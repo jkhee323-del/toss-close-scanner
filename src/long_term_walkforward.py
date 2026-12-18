@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import argparse
+from datetime import date
 from pathlib import Path
 
 import numpy as np
@@ -47,8 +48,16 @@ def summarize_portfolios(selected: pd.DataFrame, universe: pd.DataFrame, net_col
     }
 
 
-def prepare_history(path: Path, *, long_features: bool = False) -> pd.DataFrame:
-    return prepare_frame(pd.read_csv(path), path.stem, long_features=long_features)
+def prepare_history(
+    path: Path, *, long_features: bool = False, bar_end_exclusive: pd.Timestamp | None = None,
+) -> pd.DataFrame:
+    raw = pd.read_csv(path)
+    if bar_end_exclusive is not None and "date" in raw:
+        # Cut the input bars before feature and outcome construction; merely
+        # filtering the signal dates would leak post-boundary holding exits.
+        dates = pd.to_datetime(raw["date"], errors="coerce", utc=True).dt.tz_localize(None)
+        raw = raw.loc[dates < bar_end_exclusive]
+    return prepare_frame(raw, path.stem, long_features=long_features)
 
 
 def prepare_frame(raw: pd.DataFrame, symbol: str, *, long_features: bool = False) -> pd.DataFrame:
@@ -139,6 +148,7 @@ def evaluate(
     held_out: set[str] | None = None,
     long_features: bool = False,
     validate_blend: bool = False,
+    evaluation_start: pd.Timestamp = HOLDOUT_START,
 ) -> list[dict]:
     columns = LONG_FEATURES if long_features else FEATURES
     test_universe = dataset if held_out is None else dataset.loc[dataset["symbol"].isin(held_out)]
@@ -149,7 +159,7 @@ def evaluate(
         test_universe = test_universe.assign(**test_universe.groupby("date")[columns].rank(pct=True))
     exit_col, net_col = f"exit_{horizon}", f"net_{horizon}"
     results = []
-    for start, quarter in test_universe.loc[test_universe["date"] >= HOLDOUT_START].groupby(
+    for start, quarter in test_universe.loc[test_universe["date"] >= evaluation_start].groupby(
         test_universe["date"].dt.to_period("Q")
     ):
         boundary = start.start_time
@@ -186,6 +196,18 @@ def evaluate(
     return results
 
 
+def _development_start(value: str) -> pd.Timestamp:
+    try:
+        day = date.fromisoformat(value)
+        if day.isoformat() != value or pd.Timestamp(day) >= HOLDOUT_START:
+            raise ValueError(value)
+        return pd.Timestamp(day)
+    except ValueError as exc:
+        raise argparse.ArgumentTypeError(
+            f"expected YYYY-MM-DD before {HOLDOUT_START.date()}"
+        ) from exc
+
+
 def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("--history-dir", type=Path, default=Path("data/history"))
@@ -194,9 +216,19 @@ def main() -> None:
     parser.add_argument("--long-features", action="store_true", help="Compare long-range features with the original model on identical observations")
     parser.add_argument("--symbol-folds", action="store_true", help="Evaluate three disjoint held-out symbol folds")
     parser.add_argument("--relative", action="store_true", help="Evaluate the same-close peer rank model")
-    parser.add_argument("--output", type=Path, default=Path("data/experiments/long_term_walkforward.csv"))
+    parser.add_argument("--development-start", type=_development_start,
+                        help="use development-only bars and report from this date; requires explicit --output")
+    parser.add_argument("--output", type=Path)
     args = parser.parse_args()
-    frames = [prepare_history(path, long_features=args.long_features) for path in sample_history_paths(
+    development = args.development_start is not None
+    if development and args.output is None:
+        parser.error("--development-start requires --output")
+    output = args.output or Path("data/experiments/long_term_walkforward.csv")
+    if development and output.resolve().is_relative_to(args.history_dir.resolve()):
+        parser.error("development output must be outside the price history directory")
+    frames = [prepare_history(path, long_features=args.long_features,
+                              bar_end_exclusive=HOLDOUT_START if development else None)
+              for path in sample_history_paths(
         list(args.history_dir.glob("*.csv")), args.max_symbols
     )]
     frames = [frame for frame in frames if not frame.empty]
@@ -214,12 +246,21 @@ def main() -> None:
         for fold, group in enumerate(groups, 1)
         for horizon in HORIZONS
         for extended in ([False, True] if args.long_features else [False])
-        for row in evaluate(dataset, horizon, relative=args.relative, held_out=group, long_features=extended, validate_blend=args.validate_blend)
+        for row in evaluate(dataset, horizon, relative=args.relative, held_out=group, long_features=extended,
+                            validate_blend=args.validate_blend,
+                            evaluation_start=args.development_start if development else HOLDOUT_START)
     ])
     if result.empty or not result["status"].eq("evaluated").any():
         raise SystemExit("No mature walk-forward folds")
-    args.output.parent.mkdir(parents=True, exist_ok=True)
-    result.to_csv(args.output, index=False)
+    if development:
+        result.insert(0, "evidence_scope", "development_only")
+        result.insert(1, "bar_end_exclusive", HOLDOUT_START.date().isoformat())
+        output.parent.mkdir(parents=True, exist_ok=True)
+        with output.open("x", encoding="utf-8", newline="") as handle:
+            result.to_csv(handle, index=False)
+    else:
+        output.parent.mkdir(parents=True, exist_ok=True)
+        result.to_csv(output, index=False)
     print(result.to_string(index=False))
 
 

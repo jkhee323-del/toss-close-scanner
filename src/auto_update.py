@@ -7,18 +7,21 @@ update automatically.
 from __future__ import annotations
 
 import argparse
+import math
 import time
-from concurrent.futures import ThreadPoolExecutor, as_completed
 from datetime import datetime, timedelta
 from pathlib import Path
 
 import pandas as pd
+import numpy as np
 from pykrx import stock
 
 from .indicators import add_indicators
 from .search import GLOBAL_SCAN_UNIVERSE
 from .kr_naver_provider import fetch_naver_ohlcv
 from .kr_recent_refresh_guard import verified_new_candles
+from .market_freshness import VENUES, estimated_last_completed_session, venue_for_country
+from .price_history import normalize_yahoo_chart
 
 DATA = Path("data")
 KR_HISTORY = DATA / "history"
@@ -146,26 +149,9 @@ def update_korea() -> None:
 def _fetch_global(ticker: str) -> pd.DataFrame:
     import yfinance as yf
 
-    raw = yf.download(ticker, period="1y", interval="1d", auto_adjust=False, progress=False, threads=False)
-    if raw is None or raw.empty:
-        raise ValueError("empty Yahoo response")
-
-    if isinstance(raw.columns, pd.MultiIndex):
-        if ticker in raw.columns.get_level_values(-1):
-            raw = raw.xs(ticker, axis=1, level=-1)
-        elif len(raw.columns.get_level_values(-1).unique()) == 1:
-            raw = raw.droplevel(-1, axis=1)
-        else:
-            raise ValueError(f"종목 구분 불가: {ticker}")
-
-    if raw.columns.duplicated().any():
-        raise ValueError(f"중복된 가격 열 발견: {ticker}")
-
-    raw = raw.reset_index().rename(columns={"Date": "date", "Open": "open", "High": "high", "Low": "low", "Close": "close", "Volume": "volume"})
-    need = ["date", "open", "high", "low", "close", "volume"]
-    out = raw[need].copy()
-    out["date"] = pd.to_datetime(out["date"]).dt.tz_localize(None).dt.normalize()
-    return out.dropna(subset=need[1:]).sort_values("date").reset_index(drop=True)
+    raw = yf.download(ticker, period="1y", interval="1d", auto_adjust=False,
+                      progress=False, threads=False, timeout=12)
+    return normalize_yahoo_chart(raw, ticker)
 
 
 def _validate_global_history(df: pd.DataFrame, ticker: str) -> pd.DataFrame:
@@ -177,7 +163,7 @@ def _validate_global_history(df: pd.DataFrame, ticker: str) -> pd.DataFrame:
     out["date"] = pd.to_datetime(out["date"], errors="coerce", utc=True).dt.tz_localize(None)
     for col in needed[1:]:
         out[col] = pd.to_numeric(out[col], errors="coerce")
-    if out[needed].isna().any().any():
+    if out[needed].isna().any().any() or not np.isfinite(out[needed[1:]]).all().all():
         raise ValueError(f"{ticker}: missing OHLCV values")
     out = out.sort_values("date")
     if out["date"].duplicated().any():
@@ -244,40 +230,60 @@ def _global_rows(ticker: str, name: str, country: str, df: pd.DataFrame) -> list
     return rows
 
 
+def completed_global_history(df: pd.DataFrame, ticker: str, country: str, *, now=None) -> pd.DataFrame:
+    """Exclude an exchange's unfinished daily bar during manual/daytime refresh.
+
+    Weekday estimates are conservative cutoffs, never proof of a holiday session.
+    Only provider observations at or before that cutoff are retained.
+    """
+    venue = country if country in VENUES else venue_for_country(country)
+    if venue is None:
+        raise ValueError(f"{ticker}: unknown exchange hours")
+    frame = _validate_global_history(df, ticker)
+    cutoff = estimated_last_completed_session(venue, now=now)
+    return _validate_global_history(frame.loc[frame["date"] <= cutoff], ticker)
+
+
 def update_global() -> None:
     """Refresh global price cache and precompute today/previous-3-day candidates."""
     GLOBAL_HISTORY.mkdir(parents=True, exist_ok=True)
     rows: list[dict] = []
+    histories: dict[str, pd.DataFrame] = {}
 
     def one(item):
         ticker, name, country = item
-        df = _validate_global_history(_fetch_global(ticker), ticker)
+        df = completed_global_history(_fetch_global(ticker), ticker, country)
         candidates = _global_rows(ticker, name, country, df)
         if len(candidates) != 4:
             raise ValueError(f"{ticker}: incomplete candidate history")
-        safe = ticker.replace("/", "_")
-        df.to_csv(GLOBAL_HISTORY / f"{safe}.csv", index=False, encoding="utf-8-sig")
-        return candidates
+        return ticker, df, candidates
 
     failures = 0
-    with ThreadPoolExecutor(max_workers=5) as ex:
-        futures = {ex.submit(one, item): item for item in GLOBAL_SCAN_UNIVERSE}
-        for fut in as_completed(futures):
-            item = futures[fut]
-            try:
-                rows.extend(fut.result())
-            except Exception as exc:  # noqa: BLE001
-                failures += 1
-                print(f"[WARN] {item[0]}: {exc}")
+    # yfinance uses a shared SQLite cookie/timezone cache. Parallel calls on a
+    # cold runner produced database-is-locked failures for NVDA and AMZN.
+    # Fetch serially; do not retry empty or access-denied responses.
+    for item in GLOBAL_SCAN_UNIVERSE:
+        try:
+            ticker, frame, candidates = one(item)
+            histories[ticker] = frame
+            rows.extend(candidates)
+        except Exception as exc:  # noqa: BLE001
+            failures += 1
+            print(f"[WARN] {item[0]}: {exc}")
 
     expected = len(GLOBAL_SCAN_UNIVERSE)
     succeeded = expected - failures
     # Do not replace a previously usable candidate cache with a partial outage.
-    if not rows or succeeded < max(1, int(expected * 0.7)):
+    if not rows or succeeded < max(1, math.ceil(expected * 0.7)):
         raise RuntimeError(f"Global feed incomplete: {succeeded}/{expected} symbols refreshed")
     z = pd.DataFrame(rows)
     out = (z.sort_values(["day_offset", "candidate_score", "trading_value"], ascending=[True, False, False])
              .groupby("day_offset", group_keys=False).head(14).reset_index(drop=True))
+    # Fetch/validation failures leave both the histories and candidate CSV alone.
+    # The workflow publishes the resulting bundle in one Git commit only after
+    # production_smoke validates it. Public pages never run this updater.
+    for ticker, frame in histories.items():
+        frame.to_csv(GLOBAL_HISTORY / f"{ticker.replace('/', '_')}.csv", index=False, encoding="utf-8-sig")
     out.to_csv(GLOBAL_CACHE, index=False, encoding="utf-8-sig")
     print(f"Global refresh: candidates={len(out)}, failed={failures}/{len(GLOBAL_SCAN_UNIVERSE)}")
 

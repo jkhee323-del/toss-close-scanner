@@ -3,6 +3,7 @@ from __future__ import annotations
 
 from datetime import date, datetime, timedelta, timezone
 import math
+from urllib.parse import urlsplit
 
 from .theme_discovery import BASKETS
 
@@ -55,6 +56,48 @@ def growth_evidence(item, cutoff):
         return "비교 자료 부족", None
 
 
+def _evidence_host(url):
+    if not isinstance(url, str) or any(c.isspace() or ord(c) < 32 for c in url):
+        return None
+    try:
+        link = urlsplit(url)
+        if link.scheme not in {"http", "https"} or link.username is not None:
+            return None
+        return link.hostname
+    except ValueError:
+        return None
+
+
+def _news_evidence(item, instant):
+    if item.get("status") != "ok":
+        return []
+    result = []
+    for a in item.get("articles", []):
+        if (isinstance(a.seen_at, datetime) and a.seen_at.tzinfo is not None
+                and instant - timedelta(days=3) <= a.seen_at <= instant
+                and a.title and a.domain and _evidence_host(a.url) == a.domain):
+            result.append(a)
+    return sorted(result, key=lambda a: a.seen_at, reverse=True)
+
+
+def _filing_evidence(item, market, instant):
+    if item.get("status") != "ok":
+        return []
+    source, host = ("DART", "dart.fss.or.kr") if market == "KR" else ("SEC", "www.sec.gov")
+    result = []
+    for entry in item.get("filings", []):
+        try:
+            stamp = datetime.fromisoformat(entry["timestamp"])
+            url, title = entry["url"], entry["title"]
+            if (stamp.tzinfo is not None and instant - timedelta(days=7) <= stamp <= instant
+                    and isinstance(title, str) and title.strip() and entry["source"] == source
+                    and _evidence_host(url) == host and url.startswith("https://")):
+                result.append((stamp, entry))
+        except (ValueError, TypeError, KeyError):
+            continue
+    return [entry for _, entry in sorted(result, key=lambda item: item[0], reverse=True)]
+
+
 def build_research_board(market, themes, news, filings, fundamentals, now=None):
     if market not in BASKETS:
         raise ValueError("Unsupported market")
@@ -78,20 +121,19 @@ def build_research_board(market, themes, news, filings, fundamentals, now=None):
             tech = technical.get(symbol)
             ni = news.get(symbol, {})
             fi = filings.get(symbol, {})
-            # Window rechecked here, so cached future or expired items cannot enter.
-            articles = [a for a in ni.get("articles", []) if instant - timedelta(days=3) <= a.seen_at <= instant] if ni.get("status") == "ok" else []
+            # Count only dated evidence that can be opened from the candidate card.
+            articles = _news_evidence(ni, instant)
             positives = sum(a.signal == "긍정 단서" for a in articles)
             risks = sum(a.signal == "위험 단서" for a in articles)
             uncertain = sum(a.signal == "추가 확인" for a in articles)
-            valid_filings = []
-            if fi.get("status") == "ok":
-                for entry in fi.get("filings", []):
-                    try:
-                        stamp = datetime.fromisoformat(entry["timestamp"])
-                        if stamp.tzinfo and instant - timedelta(days=7) <= stamp <= instant:
-                            valid_filings.append(entry)
-                    except (ValueError, TypeError, KeyError):
-                        continue
+            representative_articles = []
+            for signal in ("위험 단서", "추가 확인", "긍정 단서"):
+                match = next((a for a in articles if a.signal == signal), None)
+                if match is not None:
+                    representative_articles.append(match)
+            if articles and not representative_articles:
+                representative_articles.append(articles[0])
+            valid_filings = _filing_evidence(fi, market, instant)
             growth, metrics = growth_evidence(fundamentals.get(symbol), financial_cutoff)
             # Categories are evidence queues, not a weighted score.
             flags = []
@@ -109,11 +151,13 @@ def build_research_board(market, themes, news, filings, fundamentals, now=None):
                 "symbol": symbol, "name": name, "theme": theme, "price_date": expected if tech else None,
                 "return_20d_pct": tech["return_20d_pct"] if tech else None,
                 "financial_status": growth, "financial_metrics": metrics,
-                "news_status": "기사 확인" if articles else ("기간 내 기사 없음" if ni.get("status") in ("ok", "empty") else "조회 불가·미조회"),
+                "news_status": "기사 확인" if articles else ("기간 내 확인 가능한 기사 없음" if ni.get("status") in ("ok", "empty") else "조회 불가·미조회"),
                 "positive": positives if articles else None, "risk": risks if articles else None,
                 "uncertain": uncertain if articles else None,
-                "filing_status": "공시 확인" if valid_filings else ("기간 내 공시 없음" if fi.get("status") in ("ok", "empty") else "조회 불가·미조회"),
+                "filing_status": "공시 확인" if valid_filings else ("기간 내 확인 가능한 공시 없음" if fi.get("status") in ("ok", "empty") else "조회 불가·미조회"),
                 "filing_count": len(valid_filings) if valid_filings else None,
+                "news_evidence": representative_articles,
+                "filing_evidence": valid_filings[:2],
                 "flags": flags,
             })
     return output

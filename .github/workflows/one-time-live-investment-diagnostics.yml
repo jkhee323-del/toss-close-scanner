@@ -1,0 +1,48 @@
+name: Existing hosted Streamlit connectivity (read-only)
+on:
+  pull_request:
+    branches: [accuracy-lab]
+    types: [synchronize]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  hosted:
+    if: github.head_ref == 'live-verification-20261202' || github.ref == 'refs/heads/live-verification-20261202'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Check historical app addresses without authentication or changing deployment
+        run: |
+          python - <<'PY'
+          import json
+          from urllib.request import Request, build_opener, HTTPRedirectHandler
+          from urllib.error import HTTPError, URLError
+
+          class NoRedirect(HTTPRedirectHandler):
+              def redirect_request(self, req, fp, code, msg, headers, newurl):
+                  return None
+
+          opener = build_opener(NoRedirect)
+          hosts = {
+              "previous_production_address": "https://toss-close-scanner-rwndijowscxib7rgywgnvt.streamlit.app",
+              "unconfirmed_previous_test_slug": "https://toss-scanner-test-v11.streamlit.app",
+          }
+          for name, host in hosts.items():
+              report = {}
+              for path in ("/", "/_stcore/health"):
+                  try:
+                      req = Request(host + path, headers={"User-Agent": "TossCloseScanner deployment verification"})
+                      with opener.open(req, timeout=15) as response:
+                          report[path] = {"http": response.status, "health_ok": (
+                              response.read(64).strip().lower() == b"ok" if path.endswith("/health") else None)}
+                  except HTTPError as exc:
+                      report[path] = {"http": exc.code, "health_ok": False}
+                  except (URLError, TimeoutError, OSError) as exc:
+                      report[path] = {"error": type(exc).__name__, "health_ok": False}
+              print(json.dumps({"historical_address": name, "results": report}))
+          print("Connectivity only; HTTP responses do not identify the running commit or certify the deployed UI.")
+          PY

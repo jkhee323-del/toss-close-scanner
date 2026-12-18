@@ -20,6 +20,7 @@ concurrency:
 
 jobs:
   update:
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:
@@ -55,6 +56,6 @@ jobs:
           git switch -C accuracy-lab origin/accuracy-lab
           git restore --source="$updated_main" --staged --worktree -- data/history
           if ! git diff --cached --quiet; then
-            git commit -m "Auto-sync global data to test site"
+            git commit -m "Auto-sync Korean data to test site"
             git push origin HEAD:accuracy-lab
           fi

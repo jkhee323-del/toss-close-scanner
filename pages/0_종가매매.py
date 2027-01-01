@@ -18,7 +18,7 @@ from src.price_history import load_overseas_chart
 from src.data_integrity_audit import recent_valid_segment
 from src.global_cache_validation import validate_global_candidates
 from src.market_freshness import find_stale_cached_symbols, session_notice, venue_for_country
-from src.cvd import compute_cvd, cvd_divergence
+from src.cvd import compute_cvd, cvd_divergence, cvd_scope_caption
 from src.kis_trades import KIS_EXECUTION_COLUMNS, normalize_kis_krx_trades, read_kis_capture
 from src.model import FEATURES
 from src.search import GLOBAL_SCAN_UNIVERSE, US_NAME_MAP, load_kr_listing, search_all, search_yahoo
@@ -790,7 +790,8 @@ with st.expander("🧪 체결 데이터 CVD 분석 · 실험 기능"):
                     end = delta_df["timestamp"].iloc[-1].strftime("%Y-%m-%d %H:%M:%S")
                     source_label = f"KIS KRX 저장 체결 · {sym}" if capture_path is not None else "사용자 업로드 · 공급원 미검증"
                     st.caption(f"{source_label} · {start} ~ {end} (한국시간)")
-                    st.metric("마지막 CVD(수량 기준)", f"{delta_df['cvd'].iloc[-1]:,.0f}")
+                    st.caption(cvd_scope_caption(delta_df))
+                    st.metric("파일 범위 마지막 CVD(수량)", f"{delta_df['cvd'].iloc[-1]:,.0f}")
                     cvd_chart = delta_df.groupby("timestamp", as_index=False)["cvd"].last()
                     st.line_chart(cvd_chart.set_index("timestamp")["cvd"])
                     if "price" in trade_df:

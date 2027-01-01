@@ -76,6 +76,24 @@ else:
     for row in selected:
         with st.expander(f"{row['name']} · {row['symbol']}"):
             st.text(" / ".join(row["flags"]) if row["flags"] else "현재 확인 가능한 검토 조건 없음")
+            if row["news_evidence"]:
+                for article in row["news_evidence"]:
+                    st.text(article.title)
+                    seen = article.seen_at.astimezone(timezone.utc).strftime("%Y-%m-%d %H:%M")
+                    st.caption(f"{article.signal} · {article.domain} · GDELT 발견 {seen} UTC (발행 시각 아님)")
+                    st.link_button("기사 원문", article.url)
+                if not row["risk"] and not row["uncertain"]:
+                    st.caption("조회된 제목에서 위험 단서를 찾지 못했지만, 위험이 없다는 뜻은 아닙니다.")
+            else:
+                st.caption(f"뉴스 근거: {row['news_status']}")
+            if row["filing_evidence"]:
+                for filing in row["filing_evidence"]:
+                    st.text(filing["title"])
+                    received = datetime.fromisoformat(filing["timestamp"]).astimezone(timezone.utc)
+                    st.caption(f"{filing['source']} · {received:%Y-%m-%d %H:%M} UTC · 영향 방향 미판정")
+                    st.link_button("공시 원문", filing["url"])
+            else:
+                st.caption(f"공시 근거: {row['filing_status']}")
             metrics = row["financial_metrics"]
             if metrics:
                 st.text(f"연간 매출 {metrics['revenue_growth_pct']:+.1f}% · 영업이익 {metrics['operating_growth_pct']:+.1f}%")

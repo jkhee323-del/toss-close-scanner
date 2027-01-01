@@ -53,7 +53,7 @@ def test_stale_empty_krx_provider_fails_refresh(tmp_path, monkeypatch):
     monkeypatch.setattr(updater, "_latest_complete_kr_date", lambda: pd.Timestamp("2026-11-19"))
     monkeypatch.setattr(updater.stock, "get_market_ohlcv_by_date", lambda *args: pd.DataFrame())
     monkeypatch.setattr(updater.time, "sleep", lambda _: None)
-    with pytest.raises(RuntimeError, match="KRX provider may be unavailable"):
+    with pytest.raises(RuntimeError, match="Korean price routes may be unavailable"):
         updater.update_korea()
 
 
@@ -87,7 +87,8 @@ def test_krx_refresh_requires_broad_recent_coverage(tmp_path, monkeypatch):
         updater.update_korea()
 
 
-def test_no_krx_login_naver_can_append_verified_next_session(tmp_path, monkeypatch):
+@pytest.mark.parametrize("fallback", [False, True])
+def test_kr_refresh_logs_route_without_claiming_venue(tmp_path, monkeypatch, capsys, fallback):
     folder = tmp_path / "history"
     folder.mkdir()
     days = pd.bdate_range("2026-11-09", periods=9)
@@ -101,7 +102,11 @@ def test_no_krx_login_naver_can_append_verified_next_session(tmp_path, monkeypat
     expected.loc[len(expected)] = [days[-1], 101.0, 105.0, 100.0, 104.0, 1500]
     monkeypatch.setattr(updater, "KR_HISTORY", folder)
     monkeypatch.setattr(updater, "_latest_complete_kr_date", lambda: pd.Timestamp(days[-1]))
-    monkeypatch.setattr(updater.stock, "get_market_ohlcv_by_date", lambda *args: pd.DataFrame())
+    primary = expected.set_index("date").rename(columns={
+        "open": "시가", "high": "고가", "low": "저가", "close": "종가", "volume": "거래량",
+    })
+    monkeypatch.setattr(updater.stock, "get_market_ohlcv_by_date",
+                        lambda *args: pd.DataFrame() if fallback else primary.copy())
     monkeypatch.setattr(updater, "fetch_naver_ohlcv", lambda *args: expected.copy())
     monkeypatch.setattr(updater.time, "sleep", lambda *_: None)
     updater.update_korea()
@@ -109,9 +114,13 @@ def test_no_krx_login_naver_can_append_verified_next_session(tmp_path, monkeypat
     assert len(actual) == 9
     assert actual["close"].iloc[-1] == 104
     assert actual["close"].iloc[0] == 102
+    log = capsys.readouterr().out
+    route = "FinanceDataReader NAVER route" if fallback else "pykrx default OHLCV route"
+    assert f"({route}; venue/session unverified)" in log
+    assert "(KRX)" not in log
 
 
-def test_naver_bad_adjustment_basis_never_overwrites_existing_prices(tmp_path, monkeypatch):
+def test_same_date_and_volume_do_not_override_close_mismatch(tmp_path, monkeypatch, capsys):
     folder = tmp_path / "history"
     folder.mkdir()
     days = pd.bdate_range("2026-11-09", periods=9)
@@ -124,8 +133,11 @@ def test_naver_bad_adjustment_basis_never_overwrites_existing_prices(tmp_path, m
     original.to_csv(file, index=False)
     before = file.read_bytes()
     wrong = original.copy()
-    wrong[["open", "high", "low", "close"]] *= 2
-    wrong.loc[len(wrong)] = [days[-1], 201.0, 205.0, 200.0, 204.0, 2000]
+    # A clean, already dated bar can match volume and still fail the closing-price guard.
+    wrong.loc[len(wrong) - 1, ["high", "close"]] = [105.0, 104.0]
+    assert wrong["date"].equals(original["date"])
+    assert wrong["volume"].equals(original["volume"])
+    wrong.loc[len(wrong)] = [days[-1], 101.0, 105.0, 100.0, 104.0, 1000]
     monkeypatch.setattr(updater, "KR_HISTORY", folder)
     monkeypatch.setattr(updater, "_latest_complete_kr_date", lambda: pd.Timestamp(days[-1]))
     monkeypatch.setattr(updater.stock, "get_market_ohlcv_by_date", lambda *args: pd.DataFrame())
@@ -135,3 +147,7 @@ def test_naver_bad_adjustment_basis_never_overwrites_existing_prices(tmp_path, m
     # An unverified provider must not silently alter any historical prices.
     updater.update_korea()
     assert file.read_bytes() == before
+    log = capsys.readouterr().out
+    assert "pykrx default OHLCV route rejected" in log
+    assert "FinanceDataReader NAVER route rejected" in log
+    assert "price adjustment bases disagree" in log

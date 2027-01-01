@@ -5,7 +5,7 @@ import pandas as pd
 import pytest
 
 from src.kr_vendor_reconciliation import (
-    audit, compare_history, invalid_row_mask, validate_vendor_row,
+    audit, compare_history, fetch_kr_vendor, invalid_row_mask, validate_vendor_row,
     vendor_is_trustworthy,
 )
 
@@ -142,14 +142,21 @@ def test_vendor_missing_or_sparse_is_not_approved():
     assert vendor_is_trustworthy(valid)
 
 
-def test_missing_krx_secrets_return_explicit_status_without_fetch(tmp_path, monkeypatch):
-    monkeypatch.delenv("KRX_ID", raising=False)
-    monkeypatch.delenv("KRX_PW", raising=False)
+@pytest.mark.parametrize("present", [False, True])
+def test_unverified_krx_source_is_blocked_even_with_credentials(tmp_path, monkeypatch, present):
+    for key in ("KRX_ID", "KRX_PW"):
+        if present:
+            monkeypatch.setenv(key, "synthetic-not-a-credential")
+        else:
+            monkeypatch.delenv(key, raising=False)
     original = _bars()
     original.loc[7, ["open", "high", "low", "close"]] = 0
     path = tmp_path / "000100.csv"
     original.to_csv(path, index=False)
     original_bytes = path.read_bytes()
     report = audit(tmp_path)
-    assert report.iloc[0]["status"] == "krx_credentials_missing"
+    assert report.iloc[0]["status"] == "krx_source_unverified"
+    assert not {"provider", "original"} & set(report.columns)
+    with pytest.raises(PermissionError, match="cannot confirm an official KRX bar"):
+        fetch_kr_vendor("000100", original.at[7, "date"], original.at[7, "date"])
     assert path.read_bytes() == original_bytes
